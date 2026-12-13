@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.6.1] - 2026-12-13
+- Operations on a lock are queued and run one at a time: an unlock no longer fails with "Command already
+  in progress" when it arrives while the add-on reads new events, and a background read no longer
+  disconnects the lock in the middle of a command
+
 ## [0.6.0] - 2026-12-13
 - Bad checksums are now checked rather than ignored: a reply is accepted only if it decrypts with the
   lock's key and matches the command sent, so "Ignore bad checksums" can stay off. Fixes the S31, which

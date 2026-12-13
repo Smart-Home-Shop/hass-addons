@@ -51,6 +51,11 @@ class Manager extends EventEmitter {
     this.gatewayIncomplete = false;
     /** @type {Set<string>} Locks found during scan that we need to connect to at least once to get their information */
     this.connectQueue = new Set();
+    /** per-lock tail of the operation queue, and how many operations wait on it */
+    this.lockQueues = new Map();
+    this.lockQueueDepth = new Map();
+    /** locks with a background refresh (activity log, status) queued or running */
+    this.refreshing = new Set();
     /** @type {'none'|'noble'} */
     this.gateway = 'none';
     this.gateway_host = "";
@@ -102,6 +107,37 @@ class Manager extends EventEmitter {
         console.log(error);
         this.startupStatus = 1;
       }
+    }
+  }
+
+  /**
+   * Run fn after every earlier operation on the same lock has finished. A lock
+   * takes one command at a time, so overlapping commands (an unlock arriving
+   * while the activity log downloads, say) used to fail with "Command already
+   * in progress", and a background disconnect could cut a command off.
+   */
+  _queue(address, fn) {
+    const prev = this.lockQueues.get(address) || Promise.resolve();
+    this.lockQueueDepth.set(address, (this.lockQueueDepth.get(address) || 0) + 1);
+    const run = prev.then(fn);
+    const tail = run.catch(() => { }).finally(() => {
+      const left = this.lockQueueDepth.get(address) - 1;
+      if (left > 0) this.lockQueueDepth.set(address, left);
+      else this.lockQueueDepth.delete(address);
+    });
+    this.lockQueues.set(address, tail);
+    return run;
+  }
+
+  /** True when no other operation is waiting for this lock. */
+  _queueIdle(address) {
+    return (this.lockQueueDepth.get(address) || 0) <= 1;
+  }
+
+  /** Disconnect unless another operation is queued for the lock. */
+  async _releaseLock(lock) {
+    if (this._queueIdle(lock.getAddress()) && lock.isConnected()) {
+      await lock.disconnect();
     }
   }
 
@@ -190,7 +226,11 @@ class Manager extends EventEmitter {
    * Init a new lock
    * @param {string} address MAC address
    */
-  async initLock(address) {
+  initLock(address) {
+    return this._queue(address, () => this._initLock(address));
+  }
+
+  async _initLock(address) {
     const lock = this.newLocks.get(address);
     if (typeof lock == "undefined") {
       this.pairError = "That lock is no longer in pairing mode. Wake it by touching the keypad, then scan again.";
@@ -221,7 +261,11 @@ class Manager extends EventEmitter {
     }
   }
 
-  async unlockLock(address) {
+  unlockLock(address) {
+    return this._queue(address, () => this._unlockLock(address));
+  }
+
+  async _unlockLock(address) {
     const lock = this.pairedLocks.get(address);
     if (typeof lock != "undefined") {
       if (!(await this._connectLock(lock))) {
@@ -237,7 +281,11 @@ class Manager extends EventEmitter {
     return false;
   }
 
-  async lockLock(address) {
+  lockLock(address) {
+    return this._queue(address, () => this._lockLock(address));
+  }
+
+  async _lockLock(address) {
     const lock = this.pairedLocks.get(address);
     if (typeof lock != "undefined") {
       if (!(await this._connectLock(lock))) {
@@ -253,7 +301,11 @@ class Manager extends EventEmitter {
     return false;
   }
 
-  async setAutoLock(address, value) {
+  setAutoLock(address, value) {
+    return this._queue(address, () => this._setAutoLock(address, value));
+  }
+
+  async _setAutoLock(address, value) {
     const lock = this.pairedLocks.get(address);
     if (typeof lock != "undefined") {
       if (!(await this._connectLock(lock))) {
@@ -281,7 +333,11 @@ class Manager extends EventEmitter {
     };
   }
 
-  async addPasscode(address, type, passCode, startDate, endDate) {
+  addPasscode(address, type, passCode, startDate, endDate) {
+    return this._queue(address, () => this._addPasscode(address, type, passCode, startDate, endDate));
+  }
+
+  async _addPasscode(address, type, passCode, startDate, endDate) {
     const lock = this.pairedLocks.get(address);
     if (typeof lock != "undefined") {
       if (!lock.hasPassCode()) {
@@ -300,7 +356,11 @@ class Manager extends EventEmitter {
     return false;
   }
 
-  async updatePasscode(address, type, oldPasscode, newPasscode, startDate, endDate) {
+  updatePasscode(address, type, oldPasscode, newPasscode, startDate, endDate) {
+    return this._queue(address, () => this._updatePasscode(address, type, oldPasscode, newPasscode, startDate, endDate));
+  }
+
+  async _updatePasscode(address, type, oldPasscode, newPasscode, startDate, endDate) {
     const lock = this.pairedLocks.get(address);
     if (typeof lock != "undefined") {
       if (!lock.hasPassCode()) {
@@ -319,7 +379,11 @@ class Manager extends EventEmitter {
     return false;
   }
 
-  async deletePasscode(address, type, passCode) {
+  deletePasscode(address, type, passCode) {
+    return this._queue(address, () => this._deletePasscode(address, type, passCode));
+  }
+
+  async _deletePasscode(address, type, passCode) {
     const lock = this.pairedLocks.get(address);
     if (typeof lock != "undefined") {
       if (!lock.hasPassCode()) {
@@ -338,7 +402,11 @@ class Manager extends EventEmitter {
     return false;
   }
 
-  async getPasscodes(address) {
+  getPasscodes(address) {
+    return this._queue(address, () => this._getPasscodes(address));
+  }
+
+  async _getPasscodes(address) {
     const lock = this.pairedLocks.get(address);
     if (typeof lock != "undefined") {
       if (!lock.hasPassCode()) {
@@ -357,7 +425,11 @@ class Manager extends EventEmitter {
     return false;
   }
 
-  async addCard(address, startDate, endDate, alias) {
+  addCard(address, startDate, endDate, alias) {
+    return this._queue(address, () => this._addCard(address, startDate, endDate, alias));
+  }
+
+  async _addCard(address, startDate, endDate, alias) {
     const lock = this.pairedLocks.get(address);
     if (typeof lock != "undefined") {
       if (!lock.hasICCard()) {
@@ -377,7 +449,11 @@ class Manager extends EventEmitter {
     return false;
   }
 
-  async updateCard(address, card, startDate, endDate, alias) {
+  updateCard(address, card, startDate, endDate, alias) {
+    return this._queue(address, () => this._updateCard(address, card, startDate, endDate, alias));
+  }
+
+  async _updateCard(address, card, startDate, endDate, alias) {
     const lock = this.pairedLocks.get(address);
     if (typeof lock != "undefined") {
       if (!lock.hasICCard()) {
@@ -397,7 +473,11 @@ class Manager extends EventEmitter {
     return false;
   }
 
-  async deleteCard(address, card) {
+  deleteCard(address, card) {
+    return this._queue(address, () => this._deleteCard(address, card));
+  }
+
+  async _deleteCard(address, card) {
     const lock = this.pairedLocks.get(address);
     if (typeof lock != "undefined") {
       if (!lock.hasICCard()) {
@@ -417,7 +497,11 @@ class Manager extends EventEmitter {
     return false;
   }
 
-  async getCards(address) {
+  getCards(address) {
+    return this._queue(address, () => this._getCards(address));
+  }
+
+  async _getCards(address) {
     const lock = this.pairedLocks.get(address);
     if (typeof lock != "undefined") {
       if (!lock.hasICCard()) {
@@ -441,7 +525,11 @@ class Manager extends EventEmitter {
     return false;
   }
 
-  async addFinger(address, startDate, endDate, alias) {
+  addFinger(address, startDate, endDate, alias) {
+    return this._queue(address, () => this._addFinger(address, startDate, endDate, alias));
+  }
+
+  async _addFinger(address, startDate, endDate, alias) {
     const lock = this.pairedLocks.get(address);
     if (typeof lock != "undefined") {
       if (!lock.hasFingerprint()) {
@@ -461,7 +549,11 @@ class Manager extends EventEmitter {
     return false;
   }
 
-  async updateFinger(address, finger, startDate, endDate, alias) {
+  updateFinger(address, finger, startDate, endDate, alias) {
+    return this._queue(address, () => this._updateFinger(address, finger, startDate, endDate, alias));
+  }
+
+  async _updateFinger(address, finger, startDate, endDate, alias) {
     const lock = this.pairedLocks.get(address);
     if (typeof lock != "undefined") {
       if (!lock.hasFingerprint()) {
@@ -481,7 +573,11 @@ class Manager extends EventEmitter {
     return false;
   }
 
-  async deleteFinger(address, finger) {
+  deleteFinger(address, finger) {
+    return this._queue(address, () => this._deleteFinger(address, finger));
+  }
+
+  async _deleteFinger(address, finger) {
     const lock = this.pairedLocks.get(address);
     if (typeof lock != "undefined") {
       if (!lock.hasFingerprint()) {
@@ -501,7 +597,11 @@ class Manager extends EventEmitter {
     return false;
   }
 
-  async getFingers(address) {
+  getFingers(address) {
+    return this._queue(address, () => this._getFingers(address));
+  }
+
+  async _getFingers(address) {
     const lock = this.pairedLocks.get(address);
     if (typeof lock != "undefined") {
       if (!lock.hasFingerprint()) {
@@ -525,7 +625,11 @@ class Manager extends EventEmitter {
     return false;
   }
 
-  async setAudio(address, audio) {
+  setAudio(address, audio) {
+    return this._queue(address, () => this._setAudio(address, audio));
+  }
+
+  async _setAudio(address, audio) {
     const lock = this.pairedLocks.get(address);
     if (typeof lock != "undefined") {
       if (!lock.hasLockSound()) {
@@ -546,7 +650,11 @@ class Manager extends EventEmitter {
     return false;
   }
 
-  async getOperationLog(address, reload) {
+  getOperationLog(address, reload) {
+    return this._queue(address, () => this._getOperationLog(address, reload));
+  }
+
+  async _getOperationLog(address, reload) {
     const lock = this.pairedLocks.get(address);
     if (typeof reload == "undefined") {
       reload = false;
@@ -590,7 +698,11 @@ class Manager extends EventEmitter {
     }
   }
 
-  async resetLock(address) {
+  resetLock(address) {
+    return this._queue(address, () => this._resetLock(address));
+  }
+
+  async _resetLock(address) {
     const lock = this.pairedLocks.get(address);
     if (typeof lock != "undefined") {
       if (!(await this._connectLock(lock))) {
@@ -648,9 +760,12 @@ class Manager extends EventEmitter {
       if (this.pairedLocks.has(address)) {
         let lock = this.pairedLocks.get(address);
         console.log("Auto connect to", address);
-        const result = await lock.connect();
+        const result = await this._queue(address, async () => {
+          const ok = await lock.connect();
+          if (ok === true) await this._releaseLock(lock);
+          return ok;
+        });
         if (result === true) {
-          await lock.disconnect();
           console.log("Successful connect attempt to paired lock", address);
           this.connectQueue.delete(address);
         } else {
@@ -678,15 +793,21 @@ class Manager extends EventEmitter {
         // add it to the list of known locks and connect it
         console.log("Discovered paired lock:", lock.getAddress());
         if (this.client.isMonitoring()) {
-          const result = await lock.connect();
-          if (result == true) {
-            console.log("Successful connect attempt to paired lock", lock.getAddress());
-            await this._processOperationLog(lock);
-          } else {
-            console.log("Unsuccessful connect attempt to paired lock", lock.getAddress());
-            this.connectQueue.add(lock.getAddress());
-          }
-          await lock.disconnect();
+          await this._queue(lock.getAddress(), async () => {
+            const result = await lock.connect();
+            if (result == true) {
+              console.log("Successful connect attempt to paired lock", lock.getAddress());
+              try {
+                await this._processOperationLog(lock);
+              } catch (error) {
+                console.error("Reading the activity log failed", error && error.message || error);
+              }
+            } else {
+              console.log("Unsuccessful connect attempt to paired lock", lock.getAddress());
+              this.connectQueue.add(lock.getAddress());
+            }
+            await this._releaseLock(lock);
+          }).catch((error) => console.error("Connecting to the lock failed", error && error.message || error));
         } else {
           // add it to the connect queue
           this.connectQueue.add(lock.getAddress());
@@ -799,27 +920,34 @@ class Manager extends EventEmitter {
    * @param {import('ttlock-sdk-js').TTLock} lock 
    */
   async _onLockUpdated(lock, paramsChanged) {
-    console.log("lockUpdated", paramsChanged);
-    // if lock has new operations read the operations and send updates
-    if (paramsChanged.newEvents == true && lock.hasNewEvents()) {
-      if (!lock.isConnected()) {
-        const result = await lock.connect();
-        // TODO: handle failed connection
-      }
-      await this._processOperationLog(lock);
-    }
-    if (paramsChanged.lockedStatus == true) {
-      const status = await lock.getLockStatus();
-      if (status == LockedStatus.LOCKED) {
-        console.log(">>>>>> Lock is now locked from new event <<<<<<");
-        this.emit("lockLock", lock);
-      }
-    }
     if (paramsChanged.batteryCapacity == true) {
       this.emit("lockUpdated", lock);
     }
-
-    await lock.disconnect();
+    if (paramsChanged.lockedStatus == true && lock.lockedStatus == LockedStatus.LOCKED) {
+      console.log("Lock reports it is locked");
+      this.emit("lockLock", lock);
+    }
+    // new events in the advert: read them (once) to learn about unlocks and locks
+    if (paramsChanged.newEvents == true && lock.hasNewEvents()) {
+      const address = lock.getAddress();
+      if (this.refreshing.has(address)) return;
+      this.refreshing.add(address);
+      try {
+        await this._queue(address, async () => {
+          if (!lock.hasNewEvents()) return; // a queued command already read them
+          if (!(await this._connectLock(lock))) return;
+          try {
+            await this._processOperationLog(lock);
+          } finally {
+            await this._releaseLock(lock);
+          }
+        });
+      } catch (error) {
+        console.error("Reading new events failed", error && error.message || error);
+      } finally {
+        this.refreshing.delete(address);
+      }
+    }
   }
 
   async _processOperationLog(lock) {
@@ -836,7 +964,7 @@ class Manager extends EventEmitter {
         this.emit("lockLock", lock);
       }
     }
-    const status = await lock.getLockStatus();
+    const status = lock.lockedStatus; // cached: no extra command
     if (lastStatus != LockedStatus.UNKNOWN && status != lastStatus) {
       if (status == LockedStatus.LOCKED) {
         console.log(">>>>>> Lock is now locked <<<<<<");
