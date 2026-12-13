@@ -55,7 +55,9 @@ await test("Activity log read", async () => {
   return `${Array.isArray(list) ? list.length : "?"} events${ops.complete === false ? " (older history still loading)" : ""}`;
 });
 
+if (!(orig.autoLockTime >= 0)) { console.log("Auto-lock time unknown: not changing it."); }
 const newAuto = orig.autoLockTime === 10 ? 15 : 10;
+if (orig.autoLockTime >= 0) {
 await test(`Auto-lock ${orig.autoLockTime}s -> ${newAuto}s`, async () => {
   const r = await req("settings", { address, settings: { autolock: newAuto } }, "settings", (d) => d.address === address);
   if (!r.settings || r.settings.autolock !== true) throw new Error("not confirmed: " + JSON.stringify(r));
@@ -70,6 +72,7 @@ await test(`Auto-lock restored to ${orig.autoLockTime}s`, async () => {
   if (s.autoLockTime !== orig.autoLockTime) throw new Error(`lock reports ${s.autoLockTime}s`);
   return `lock reports ${s.autoLockTime}s`;
 });
+}
 
 const pin = String(crypto.randomInt(100000, 1000000));
 const pin2 = String(crypto.randomInt(100000, 1000000));

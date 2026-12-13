@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.3] - 2026-12-13
+- Fix adding a PIN with a start and end date: it always failed with "offset out of range" (a bug in the
+  ttlock-sdk-js library, now patched at build time). Permanent PINs were not affected
+- The auto-lock time is read from the lock after a restart, instead of showing as unknown until changed
+
 ## [0.7.2] - 2026-12-13
 - Activity log: the history is now read in order and saved, so it's only fetched once. Before, opening Activity
   made the add-on ask the lock for every record number it hadn't seen, three times each; on a lock with a long

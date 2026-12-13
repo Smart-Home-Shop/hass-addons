@@ -849,9 +849,26 @@ class Manager extends EventEmitter {
         return false;
       }
       this._step(lock.getAddress(), null);
+      await this._readMissingSettings(lock);
       return true;
     }
     return true;
+  }
+
+  /**
+   * After a restart the SDK knows the auto-lock time only once it has asked
+   * the lock. Ask once, inside the connection that is already open (the UI
+   * showed -1, and a settings change could not be undone to the real value).
+   */
+  async _readMissingSettings(lock) {
+    try {
+      if (lock.isPaired() && lock.hasAutolock() && !(lock.autoLockTime >= 0)) {
+        this._step(lock.getAddress(), "Reading settings");
+        await lock.getAutolockTime();
+      }
+    } catch (error) {
+      console.log("Couldn't read the auto-lock time:", error && error.message || error);
+    }
   }
 
   async _onScanStarted() {
@@ -871,7 +888,10 @@ class Manager extends EventEmitter {
         const result = await this._queue(address, async () => {
           this._step(address, "Connecting to the lock");
           const ok = await lock.connect();
-          if (ok === true) await this._releaseLock(lock);
+          if (ok === true) {
+            await this._readMissingSettings(lock);
+            await this._releaseLock(lock);
+          }
           return ok;
         }, "Checking the lock");
         if (result === true) {
@@ -910,6 +930,7 @@ class Manager extends EventEmitter {
             const result = await lock.connect();
             if (result == true) {
               console.log("Successful connect attempt to paired lock", lock.getAddress());
+              await this._readMissingSettings(lock);
               try {
                 await this._processOperationLog(lock);
               } catch (error) {

@@ -14,6 +14,10 @@
 //    old-protocol locks, whose replies can't be checked this way.
 // 3. A lock that answers the sound-setting query with an error is treated as
 //    not supporting it. Remembered in lockData, so it is never asked again.
+// 4. Adding a PIN with a start and end date crashed ("offset out of range"):
+//    the buffer had room for the start date only, but both dates are written.
+//    (Permanent PINs had the opposite: room for two, one written, so they
+//    worked.) Now there is always room for both.
 
 const fs = require('fs');
 const path = require('path');
@@ -103,6 +107,18 @@ function crcfixCanVerify(request) {
 ]);
 
 // --- 3: locks that refuse the sound-setting query ----------------------------
+patch('dist/api/Commands/ManageKeyboardPasswordCommand.js', [
+  ['timed-pin-buffer',
+    `            if (this.type == KeyboardPwdType_1.KeyboardPwdType.PWD_TYPE_PERMANENT) {
+                data = Buffer.alloc(1 + 1 + 1 + this.passCode.length + 5 + 5);
+            }
+            else {
+                data = Buffer.alloc(1 + 1 + 1 + this.passCode.length + 5);
+            }`,
+    `            // patched: start and end date are both written for timed PINs
+            data = Buffer.alloc(1 + 1 + 1 + this.passCode.length + 5 + 5);`],
+]);
+
 patch('dist/device/TTLockApi.js', [
   ['restore-audio-unsupported',
     `        if (typeof data.operationLog != "undefined") {
