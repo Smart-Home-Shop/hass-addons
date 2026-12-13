@@ -16,5 +16,11 @@
 
 Please see [ttlock-hass-integration/README.md](./ttlock-hass-integration/README.md) for more information.  
 
-To install add [https://github.com/Smart-Home-Shop/hass-addons](https://github.com/Smart-Home-Shop/hass-addons) to your **Supervisor** -> **Add-on Store** -> **Repositories**.  
+To install add [https://github.com/Smart-Home-Shop/hass-addons](https://github.com/Smart-Home-Shop/hass-addons) to your **Supervisor** -> **Add-on Store** -> **Repositories**.
 
+## License
+
+Apache License 2.0, as upstream: see [ttlock-hass-integration/LICENSE.md](./ttlock-hass-integration/LICENSE.md).
+Original work © Emanuel Posescu ([kind3r](https://github.com/kind3r)). Changes made in this fork are listed in the
+[changelog](./ttlock-hass-integration/CHANGELOG.md). The add-on installs [ttlock-sdk-js](https://github.com/kind3r/ttlock-sdk-js),
+which is GPL-3.0.
