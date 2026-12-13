@@ -4,9 +4,9 @@
 // (10–60 s to read everything) and handles one operation at a time, so the whole
 // page is locked while anything runs.
 import { html, useState, useEffect, useRef } from '../../vendor/preact-htm.js';
-import { request, toast, useActivity } from '../api.js';
+import { request, subscribe, toast, useActivity } from '../api.js';
 import {
-  Icon, Button, IconButton, Dialog, Field, Switch, Banner, Badge, Spinner, confirm, ActivityPanel,
+  Icon, Button, IconButton, Dialog, Field, Switch, Banner, Badge, Spinner, confirm, ActivityPanel, timeAgo,
   PERMANENT_START, PERMANENT_END, isPermanent, ttToInput, inputToTT, validity,
 } from '../ui.js';
 
@@ -46,19 +46,22 @@ export function CredentialsView({ lock }) {
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(null);           // null | 'dialog' | row key being deleted
   const [dialog, setDialog] = useState(null);       // null | {kind, item}
+  const [checkedAt, setCheckedAt] = useState(0);   // when the lock was last asked (local ms)
   const alive = useRef(true);
   const loadSeq = useRef(0);
 
   useEffect(() => () => { alive.current = false; }, []);
 
-  async function load() {
+  /** fromLock: read from the lock now; otherwise the saved copy (instant once read). */
+  async function load(fromLock = false) {
     const seq = ++loadSeq.current;
     setLoading(true);
     setLoadError('');
     try {
-      const d = await request('credentials', { address }, { timeout: 180000 });
+      const d = await request('credentials', { address, refresh: fromLock || undefined }, { timeout: 180000 });
       if (!alive.current || seq !== loadSeq.current) return;
       setData({ passcodes: d.passcodes, cards: d.cards, fingers: d.fingers });
+      setCheckedAt(d.checkedAgoMs == null ? Date.now() : Date.now() - d.checkedAgoMs);
     } catch (e) {
       if (!alive.current || seq !== loadSeq.current) return;
       setLoadError(e.message || String(e));
@@ -70,7 +73,12 @@ export function CredentialsView({ lock }) {
   useEffect(() => {
     setData(null);
     setDialog(null);
-    if (anySupported) load();
+    if (!anySupported) return;
+    load();
+    // the daily background check found changes (e.g. a code added on the keypad)
+    return subscribe((m) => {
+      if (m.type === 'credentialsChanged' && m.data && m.data.address === address) load();
+    });
   }, [address]);
 
   if (!anySupported) {
@@ -129,13 +137,15 @@ export function CredentialsView({ lock }) {
     <div class="row">
       <span class="muted small">PIN codes, cards and fingerprints that open this lock.</span>
       <span class="spacer"></span>
-      <${Button} kind="ghost" small icon="refresh" busy=${loading} disabled=${loading || busy !== null} onClick=${load}>
+      ${checkedAt && !loading ? html`<span class="small muted hide-sm" title="Re-checked with the lock once a day, and after every change made here">
+        Checked with the lock ${timeAgo(checkedAt)}</span>` : null}
+      <${Button} kind="ghost" small icon="refresh" busy=${loading} disabled=${loading || busy !== null} onClick=${() => load(true)}>
         ${loading ? 'Reading…' : 'Refresh'}
       <//>
     </div>
 
     ${loadError ? html`<${Banner} tone="bad" title="Couldn't read from the lock"
-        action=${html`<${Button} small onClick=${load} disabled=${loading || busy !== null}>Retry<//>`}>
+        action=${html`<${Button} small onClick=${() => load(true)} disabled=${loading || busy !== null}>Retry<//>`}>
       <div class="small">${loadError}</div>
     <//>` : null}
 
@@ -147,17 +157,17 @@ export function CredentialsView({ lock }) {
           onAdd=${() => setDialog({ kind: 'pin', item: null })}
           onEdit=${(item) => setDialog({ kind: 'pin', item })}
           onDelete=${(item) => remove('pin', item, 'pin:' + item.passCode, `PIN ${item.passCode}`)}
-          onRetry=${load} />` : null}
+          onRetry=${() => load(true)} />` : null}
       ${supports.card ? html`<${AliasSection} kind="card" items=${data.cards} disabled=${locked} busy=${busy}
           onAdd=${() => setDialog({ kind: 'card', item: null })}
           onEdit=${(item) => setDialog({ kind: 'card', item })}
           onDelete=${(item, label) => remove('card', item, 'card:' + item.cardNumber, label)}
-          onRetry=${load} />` : null}
+          onRetry=${() => load(true)} />` : null}
       ${supports.finger ? html`<${AliasSection} kind="finger" items=${data.fingers} disabled=${locked} busy=${busy}
           onAdd=${() => setDialog({ kind: 'finger', item: null })}
           onEdit=${(item) => setDialog({ kind: 'finger', item })}
           onDelete=${(item, label) => remove('finger', item, 'finger:' + item.fpNumber, label)}
-          onRetry=${load} />` : null}
+          onRetry=${() => load(true)} />` : null}
     ` : null}
 
     ${dialog && dialog.kind === 'pin' ? html`<${PinDialog} item=${dialog.item} existing=${(data && data.passcodes) || []}

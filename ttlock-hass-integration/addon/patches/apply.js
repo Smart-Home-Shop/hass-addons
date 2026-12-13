@@ -18,6 +18,10 @@
 //    the buffer had room for the start date only, but both dates are written.
 //    (Permanent PINs had the opposite: room for two, one written, so they
 //    worked.) Now there is always room for both.
+// 5. Every connect re-read the lock's name, maker, model, hardware and
+//    firmware strings (7 GATT reads, about 0.7 s through a gateway). They
+//    don't change while the lock is paired, so they are read once per add-on
+//    start and skipped after that.
 
 const fs = require('fs');
 const path = require('path');
@@ -172,6 +176,29 @@ patch('dist/device/TTLock.js', [
             if (this.audioUnsupported) {
                 Reflect.set(data, "audioUnsupported", true);
             }`],
+]);
+
+patch('dist/device/TTBluetoothDevice.js', [
+  ['basic-info-once',
+    `            // update some basic information
+            let service;
+            if (this.device.services.has("1800")) {`,
+    `            // update some basic information
+            let service;
+            // PATCH(addon): read these once; they don't change.
+            if (this.basicInfoRead) {
+                return;
+            }
+            if (this.device.services.has("1800")) {`],
+  ['basic-info-once-mark',
+    `                    this.putCharacteristicValue(service, "2a26", "firmware");
+                }
+            }`,
+    `                    this.putCharacteristicValue(service, "2a26", "firmware");
+                }
+            }
+            // PATCH(addon): only after the reads completed
+            this.basicInfoRead = this.device.connected === true;`],
 ]);
 
 console.log('ttlock-sdk-js: all patches applied');

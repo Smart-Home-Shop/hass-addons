@@ -126,6 +126,42 @@ class Store {
     this.saveHistory();
   }
 
+  /** Note that the lock's new events have just been checked. */
+  markHistorySynced(address) {
+    this.getHistory(address).syncedAt = Date.now();
+  }
+
+  /**
+   * The lock's PIN codes, cards and fingerprints as last read from it, so the
+   * Access tab opens without a Bluetooth connection:
+   * {passcodes, cards, fingers, checkedAt: {passcodes, cards, fingers}}.
+   */
+  getCredentials(address) {
+    this.credentials = this.credentials || {};
+    return this.credentials[address];
+  }
+
+  setCredentialList(address, list, items) {
+    this.credentials = this.credentials || {};
+    const c = this.credentials[address] || (this.credentials[address] = { checkedAt: {} });
+    c[list] = items;
+    c.checkedAt[list] = Date.now();
+    this.saveCredentials();
+  }
+
+  clearCredentials(address) {
+    if (this.credentials) delete this.credentials[address];
+    this.saveCredentials();
+  }
+
+  async saveCredentials() {
+    try {
+      await fs.writeFile(this.settingsPath + "/credentials.json", Buffer.from(JSON.stringify(this.credentials || {})));
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
   async saveHistory() {
     try {
       await fs.writeFile(this.settingsPath + "/history.json", Buffer.from(JSON.stringify(this.history || {})));
@@ -139,6 +175,11 @@ class Store {
       this.history = JSON.parse((await fs.readFile(this.settingsPath + "/history.json")).toString());
     } catch (error) {
       this.history = {}; // first run
+    }
+    try {
+      this.credentials = JSON.parse((await fs.readFile(this.settingsPath + "/credentials.json")).toString());
+    } catch (error) {
+      this.credentials = {}; // first run
     }
     try {
       await fs.access(this.settingsPath + "/lockData.json");

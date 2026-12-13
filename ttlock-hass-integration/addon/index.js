@@ -1,5 +1,12 @@
 'use strict';
 
+// Prefix every log line with the time (HH:MM:SS.mmm): Home Assistant shows an
+// add-on's output without timestamps, and timing matters with Bluetooth.
+for (const level of ['log', 'info', 'warn', 'error']) {
+  const orig = console[level].bind(console);
+  console[level] = (...args) => orig(new Date().toISOString().slice(11, 23), ...args);
+}
+
 // Catch errors from noble
 process.on('uncaughtException', (error, promise) => {
   console.error('uncaughtException catch:', promise);

@@ -31,6 +31,16 @@ class WsApi {
     }
   }
 
+  /** A lock's saved history or access list changed (type: historyChanged | credentialsChanged). */
+  static sendChanged(wss, type, address) {
+    const message = new Message();
+    message.setType(type);
+    message.setData({ address });
+    for (let ws of wss.clients) {
+      ws.send(message.toJSON());
+    }
+  }
+
   /** What one lock is doing now (null when idle). */
   static sendLockActivity(wss, address, activity) {
     const message = new Message();
@@ -61,7 +71,10 @@ class WsApi {
       address: address,
       passcodes: credentials.passcodes,
       cards: credentials.cards,
-      fingers: credentials.fingers
+      fingers: credentials.fingers,
+      // how long ago the lock was last asked; an age, as the browser's clock may differ
+      checkedAgoMs: credentials.checkedAt ? Math.max(0, Date.now() - credentials.checkedAt) : null,
+      cached: !!credentials.cached,
     });
     this.ws.send(message.toJSON());
   }
@@ -161,13 +174,14 @@ class WsApi {
     this.ws.send(message.toJSON());
   }
 
-  async sendOperationLog(address, operations, complete = true) {
+  async sendOperationLog(address, operations, complete = true, syncedAt = 0) {
     const message = new Message();
     message.setType("operations");
     message.setData({
       address: address,
       operations: operations,
-      complete: complete, // false: older history is still being read, ask again to continue
+      complete: complete, // false: older history is still being read in the background
+      syncedAgoMs: syncedAt ? Math.max(0, Date.now() - syncedAt) : null, // since new events were last checked
     });
     this.ws.send(message.toJSON());
   }

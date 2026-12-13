@@ -32,6 +32,9 @@ module.exports = async (server) => {
   manager.on("scanStop", sendStatusUpdate);
   manager.on("gatewayHealth", sendStatusUpdate);
   manager.on("lockActivity", (address, activity) => WsApi.sendLockActivity(wss, address, activity));
+  // saved data changed in the background: open pages re-ask (they get the saved copy, no Bluetooth)
+  manager.on("historyChanged", (address) => WsApi.sendChanged(wss, "historyChanged", address));
+  manager.on("credentialsChanged", (address) => WsApi.sendChanged(wss, "credentialsChanged", address));
 
   wss.on('connection', (ws) => {
 
@@ -171,7 +174,7 @@ module.exports = async (server) => {
                 break;
               }
 
-              const credentials = await manager.getCredentials(msg.data.address);
+              const credentials = await manager.getCredentials(msg.data.address, !!msg.data.refresh);
               if (credentials !== false) {
                 api.sendCredentials(msg.data.address, credentials);
               } else { // notify failure
@@ -318,11 +321,11 @@ module.exports = async (server) => {
 
           case "operations":
             if (msg.data && msg.data.address) {
-              const log = await manager.getOperationLog(msg.data.address, !!msg.data.reload);
+              const log = await manager.getOperationLog(msg.data.address, !!msg.data.refresh, !!msg.data.reload);
               if (!log) {
                 api.sendError("Couldn't read the activity log from the lock", msg);
               } else {
-                api.sendOperationLog(msg.data.address, log.operations, log.complete);
+                api.sendOperationLog(msg.data.address, log.operations, log.complete, log.syncedAt);
               }
             }
             break;

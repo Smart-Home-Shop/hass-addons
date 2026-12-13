@@ -455,8 +455,34 @@ void status(JsonObject out) {
     auto s = seen.find(kv.first);
     if (s != seen.end()) c["name"] = s->second.name;
   }
-  JsonArray locks = out["locks"].to<JsonArray>();
   uint32_t now = millis();
+  Ble::ConnectStat st[Ble::MAX_STATS];
+  size_t n = Ble::recentConnects(st, Ble::MAX_STATS);
+  JsonArray rc = out["recentConnects"].to<JsonArray>();
+  for (size_t i = 0; i < n; i++) {
+    JsonObject c = rc.add<JsonObject>();
+    auto s = seen.find(st[i].id);
+    c["name"] = s != seen.end() ? s->second.name : st[i].id;
+    c["agoSecs"] = (now - st[i].at) / 1000;
+    c["ok"] = st[i].ok;
+    c["connectMs"] = st[i].connectMs;
+    c["attempts"] = st[i].attempts;
+    if (st[i].error) c["error"] = st[i].error;
+    if (!st[i].failures.empty()) c["failures"] = st[i].failures;
+    c["cachedLayout"] = st[i].cachedLayout;
+    c["gattOps"] = st[i].gattOps;
+    c["gattMs"] = st[i].gattMs;
+    if (st[i].itvl) c["intervalMs"] = st[i].itvl * 1.25;
+    if (st[i].peerItvlMax) {
+      c["peerIntervalMs"] = String(st[i].peerItvlMin * 1.25, 1) + "-" + String(st[i].peerItvlMax * 1.25, 1);
+      c["peerLatency"] = st[i].peerLatency;
+    }
+    if (st[i].disconnectedAt) {
+      c["linkSecs"] = (st[i].disconnectedAt - st[i].at) / 1000.0;
+      c["disconnectReason"] = st[i].disconnectReason;
+    }
+  }
+  JsonArray locks = out["locks"].to<JsonArray>();
   for (auto &kv : seen) {
     const Seen &e = kv.second;
     JsonObject l = locks.add<JsonObject>();

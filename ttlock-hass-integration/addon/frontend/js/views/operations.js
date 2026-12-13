@@ -1,6 +1,8 @@
-// Activity tab: the lock's own operation log, read over Bluetooth.
+// Activity tab: the lock's own operation log. The add-on keeps a saved copy up
+// to date by itself, so this opens without a Bluetooth connection; Refresh asks
+// the lock for new events straight away.
 import { html, useState, useEffect, useRef, useMemo } from '../../vendor/preact-htm.js';
-import { request, useActivity } from '../api.js';
+import { request, subscribe, useActivity } from '../api.js';
 import { Icon, Button, Banner, Battery, Spinner, timeAgo, ActivityPanel } from '../ui.js';
 
 // Readable text per recordType (ttlock-sdk-js LogOperate). `who` says what the
@@ -135,17 +137,20 @@ export function OperationsView({ lock }) {
   const [, setTick] = useState(0);
   const seq = useRef(0);
 
-  async function load() {
+  /** fromLock: ask the lock for new events now; otherwise the saved copy (instant). */
+  async function load(fromLock = false) {
     const my = ++seq.current;
-    setLoading(true);
+    if (fromLock) setLoading(true);
     setError('');
     try {
-      const reply = await request('operations', { address }, { timeout: 180000 });
+      const reply = await request('operations', { address, refresh: fromLock || undefined }, { timeout: 180000 });
       if (my !== seq.current) return;
       if (!reply || !Array.isArray(reply.operations)) throw new Error("The lock didn't return its activity log.");
       setOps(reply.operations);
       setComplete(reply.complete !== false);
-      setLoadedAt(Date.now());
+      setLoadedAt(reply.syncedAgoMs == null ? 0 : Date.now() - reply.syncedAgoMs);
+      // nothing saved yet: go to the lock once
+      if (!fromLock && reply.syncedAgoMs == null && reply.operations.length === 0) load(true);
     } catch (e) {
       if (my === seq.current) setError(e.message);
     } finally {
@@ -155,8 +160,13 @@ export function OperationsView({ lock }) {
 
   useEffect(() => {
     setOps(null);
+    setLoading(true);
     load();
-    return () => { seq.current++; };   // ignore answers after unmount or a lock change
+    // the add-on saved new events (from the lock's advert, or the background reader)
+    const unsub = subscribe((m) => {
+      if (m.type === 'historyChanged' && m.data && m.data.address === address) load();
+    });
+    return () => { seq.current++; unsub(); };   // ignore answers after unmount or a lock change
   }, [address]);
 
   // keep "updated … ago" fresh
@@ -195,7 +205,7 @@ export function OperationsView({ lock }) {
       <div class="art" style="background:var(--bad-soft);color:var(--bad)"><${Icon} name="alert" size=${30} /></div>
       <h3>Couldn't read the activity log</h3>
       <p class="muted" style="margin:4px 0 16px">${error || 'Something went wrong.'}</p>
-      <${Button} kind="primary" icon="refresh" onClick=${load}>Try again<//>
+      <${Button} kind="primary" icon="refresh" onClick=${() => load(true)}>Try again<//>
     </div>`;
   }
 
@@ -235,15 +245,15 @@ export function OperationsView({ lock }) {
           onClick=${() => setFilter(f.id)}>${f.label}</button>`)}
       </div>
       <span class="spacer"></span>
-      ${loadedAt && !loading ? html`<span class="small muted hide-sm">Updated ${timeAgo(loadedAt)}</span>` : null}
-      <${Button} small icon="refresh" busy=${loading} disabled=${loading} onClick=${load}>${loading ? 'Reading…' : 'Refresh'}<//>
+      ${!loading ? html`<span class="small muted hide-sm" title="New events are read automatically when the lock reports them">
+        ${loadedAt ? `Checked with the lock ${timeAgo(loadedAt)}` : 'Saved copy'}</span>` : null}
+      <${Button} small icon="refresh" busy=${loading} disabled=${loading} onClick=${() => load(true)}>${loading ? 'Reading…' : 'Refresh'}<//>
     </div>
 
     ${error ? html`<${Banner} tone="bad" title="Couldn't refresh the activity log"
-      action=${html`<${Button} small onClick=${load}>Retry<//>`}>${error}<//>` : null}
-    ${!loading && ops && !complete ? html`<${Banner} tone="info" title="Older history is still being read"
-      action=${html`<${Button} small onClick=${load}>Read more<//>`}>
-      <div class="small">The lock sends its history slowly, so it's read in parts and saved. Recent events are all shown.</div>
+      action=${html`<${Button} small onClick=${() => load(true)}>Retry<//>`}>${error}<//>` : null}
+    ${!loading && ops && !complete ? html`<${Banner} tone="info" title="Older history is still being read">
+      <div class="small">The lock sends its history slowly, so the add-on reads it a little at a time while the lock is idle and saves it. Recent events are all shown.</div>
     <//>` : null}
     ${loading ? html`<div style="margin-bottom:12px"><${ActivityPanel} activity=${activity} idleText="Sending the request…" /></div>`
       : activity ? html`<div style="margin-bottom:12px"><${ActivityPanel} compact activity=${activity} /></div>` : null}

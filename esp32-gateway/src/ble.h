@@ -29,6 +29,18 @@ struct BleEvent {
 };
 
 namespace Ble {
+// One connect, for the status page: how long the link took and what followed.
+struct ConnectStat {
+  std::string id, failures;  // failures: "err@ms,..." for attempts that did not link
+  uint32_t at = 0, connectMs = 0, gattMs = 0, disconnectedAt = 0;
+  uint16_t gattOps = 0, itvl = 0, peerItvlMin = 0, peerItvlMax = 0, peerLatency = 0;
+  int attempts = 0, error = 0, disconnectReason = 0;
+  bool ok = false, cachedLayout = false;
+};
+constexpr size_t MAX_STATS = 8;
+// Newest first; returns how many were copied.
+size_t recentConnects(ConnectStat *out, size_t max);
+
 void init(const char *name);
 bool scanning();
 void startScan(bool allowDuplicates, const std::vector<std::string> &serviceFilter);
@@ -50,7 +62,7 @@ bool subscribe(const std::string &id, const std::string &service, const std::str
 
 // Pops one queued event; false when the queue is empty.
 bool poll(BleEvent &ev);
-// Deletes clients whose link has dropped. Call from the main loop.
+// Deletes clients left idle for a day (idle ones are kept as a GATT cache).
 void reap();
 
 std::string uuid128(const NimBLEUUID &u);

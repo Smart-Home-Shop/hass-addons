@@ -11,6 +11,8 @@ const ScanType = Object.freeze({
 });
 
 const SCAN_MAX = 3;
+const UPKEEP_EVERY_MS = 3 * 60 * 1000;
+const CREDENTIALS_MAX_AGE_MS = 24 * 3600 * 1000;
 
 /**
  * Sleep for
@@ -58,6 +60,10 @@ class Manager extends EventEmitter {
     this.refreshing = new Set();
     /** what each lock is doing right now, for the UI: {label, step, since, queued} */
     this.activity = new Map();
+    /** when each paired lock was last heard advertising (ms) */
+    this.lastAdvert = new Map();
+    /** background upkeep: finish reading old history, re-check the access list daily */
+    this.upkeepTimer = setInterval(() => this._upkeep(), UPKEEP_EVERY_MS);
     /** @type {'none'|'noble'} */
     this.gateway = 'none';
     this.gateway_host = "";
@@ -372,15 +378,53 @@ class Manager extends EventEmitter {
     return false;
   }
 
-  async getCredentials(address) {
-    const passcodes = await this.getPasscodes(address);
-    const cards = await this.getCards(address);
-    const fingers = await this.getFingers(address);
+  /**
+   * PIN codes, cards and fingerprints. Served from the saved copy unless
+   * `refresh` is set or nothing is saved yet; then read from the lock in one
+   * connection. checkedAt says when the lock was last asked.
+   */
+  async getCredentials(address, refresh = false) {
+    const lock = this.pairedLocks.get(address);
+    if (!refresh) {
+      const cached = this._cachedCredentials(address, lock);
+      if (cached) return cached;
+    }
+    return this._queue(address, () => this._readCredentials(address), "Reading the access list");
+  }
+
+  /** The saved access list, or undefined if a supported list was never read. */
+  _cachedCredentials(address, lock) {
+    const c = store.getCredentials(address);
+    if (!c) return undefined;
+    const need = [];
+    if (!lock || lock.hasPassCode()) need.push("passcodes");
+    if (!lock || lock.hasICCard()) need.push("cards");
+    if (!lock || lock.hasFingerprint()) need.push("fingers");
+    if (need.some((k) => !c.checkedAt[k])) return undefined;
+    // names are kept by the add-on, not the lock: apply the current ones
+    const cards = (c.cards || []).map((x) => ({ ...x, alias: store.getCardAlias(x.cardNumber) }));
+    const fingers = (c.fingers || []).map((x) => ({ ...x, alias: store.getFingerAlias(x.fpNumber) }));
     return {
-      passcodes: passcodes,
-      cards: cards,
-      fingers: fingers
+      passcodes: lock && !lock.hasPassCode() ? false : c.passcodes || [],
+      cards: lock && !lock.hasICCard() ? false : cards,
+      fingers: lock && !lock.hasFingerprint() ? false : fingers,
+      checkedAt: Math.min(...need.map((k) => c.checkedAt[k])),
+      cached: true,
     };
+  }
+
+  async _readCredentials(address) {
+    const lock = this.pairedLocks.get(address);
+    if (!lock) return false;
+    try {
+      const passcodes = await this._getPasscodes(address);
+      const cards = await this._getCards(address);
+      const fingers = await this._getFingers(address);
+      if (passcodes === false && cards === false && fingers === false) return false;
+      return { passcodes, cards, fingers, checkedAt: Date.now(), cached: false };
+    } finally {
+      await this._releaseLock(lock);
+    }
   }
 
   addPasscode(address, type, passCode, startDate, endDate) {
@@ -467,6 +511,7 @@ class Manager extends EventEmitter {
       }
       try {
         const passcodes = await lock.getPassCodes();
+        store.setCredentialList(address, "passcodes", passcodes);
         return passcodes;
       } catch (error) {
         console.error(error);
@@ -567,6 +612,7 @@ class Manager extends EventEmitter {
             card.alias = store.getCardAlias(card.cardNumber);
           }
         }
+        store.setCredentialList(address, "cards", cards);
         return cards;
       } catch (error) {
         console.error(error);
@@ -667,6 +713,7 @@ class Manager extends EventEmitter {
             finger.alias = store.getFingerAlias(finger.fpNumber);
           }
         }
+        store.setCredentialList(address, "fingers", fingers);
         return fingers;
       } catch (error) {
         console.error(error);
@@ -700,8 +747,22 @@ class Manager extends EventEmitter {
     return false;
   }
 
-  getOperationLog(address, reload) {
+  /**
+   * The activity log. By default it comes from the saved history, which the
+   * add-on keeps up to date by itself (new events are read when the lock's
+   * advert says it has some, older history in the background), so no
+   * Bluetooth connection is needed. `refresh` asks the lock for new events
+   * now; `reload` reads the whole history again.
+   */
+  getOperationLog(address, refresh = false, reload = false) {
+    if (!refresh && !reload) return this._savedOperationLog(address);
     return this._queue(address, () => this._getOperationLog(address, reload), "Reading the activity log");
+  }
+
+  _savedOperationLog(address) {
+    const h = store.getHistory(address);
+    const records = Object.values(h.records).sort((a, b) => a.recordNumber - b.recordNumber);
+    return { operations: records.map((op) => this._describeOperation({ ...op })), complete: h.complete, syncedAt: h.syncedAt || 0 };
   }
 
   async _getOperationLog(address, reload) {
@@ -714,13 +775,12 @@ class Manager extends EventEmitter {
         h.next = null;
         h.complete = false;
       }
-      // new events first (also updates the locked state), then older history
+      // new events first (also updates the locked state), then a short look at
+      // older history; the rest is read in the background
       await this._processOperationLog(lock);
-      await this._readHistory(lock);
+      await this._readHistory(lock, reload ? 45000 : 10000);
       await this._releaseLock(lock);
-      const h = store.getHistory(address);
-      const records = Object.values(h.records).sort((a, b) => a.recordNumber - b.recordNumber);
-      return { operations: records.map((op) => this._describeOperation({ ...op })), complete: h.complete };
+      return this._savedOperationLog(address);
     } catch (error) {
       console.error(error);
       return false;
@@ -797,6 +857,7 @@ class Manager extends EventEmitter {
           lock.removeAllListeners();
           this.pairedLocks.delete(address);
           store.clearHistory(address);
+          store.clearCredentials(address);
           this.emit("lockListChanged");
         }
         return res;
@@ -1113,6 +1174,7 @@ class Manager extends EventEmitter {
    * @param {import('ttlock-sdk-js').TTLock} lock 
    */
   async _onLockUpdated(lock, paramsChanged) {
+    this.lastAdvert.set(lock.getAddress(), Date.now());
     if (paramsChanged.batteryCapacity == true) {
       this.emit("lockUpdated", lock);
     }
@@ -1146,10 +1208,12 @@ class Manager extends EventEmitter {
   async _processOperationLog(lock) {
     this._step(lock.getAddress(), "Reading new events");
     let operations = await lock.getOperationLog();
+    store.markHistorySynced(lock.getAddress());
     if (operations.length) {
       store.addHistory(lock.getAddress(), JSON.parse(JSON.stringify(operations)));
-      store.saveHistory();
+      this.emit("historyChanged", lock.getAddress());
     }
+    store.saveHistory();
     let lastStatus = LockedStatus.UNKNOWN;
     for (let op of operations) {
       if (LogOperateCategory.UNLOCK.includes(op.recordType)) {
@@ -1171,6 +1235,44 @@ class Manager extends EventEmitter {
         console.log(">>>>>> Lock is now unlocked <<<<<<");
         this.emit("lockUnlock", lock);
       }
+    }
+  }
+
+  /**
+   * Background upkeep, one lock at a time and only while the lock is idle and
+   * advertising nearby: read another part of the older history until it is
+   * complete, and re-read the access list once a day (codes can be changed on
+   * the keypad itself). Each run is short and gives way to any real command.
+   */
+  async _upkeep() {
+    if (this.upkeepBusy || this.startupStatus !== 0) return;
+    this.upkeepBusy = true;
+    try {
+      for (const [address, lock] of this.pairedLocks) {
+        if ((this.lockQueueDepth.get(address) || 0) > 0) continue;
+        if (Date.now() - (this.lastAdvert.get(address) || 0) > 60 * 1000) continue; // not nearby
+        const h = store.getHistory(address);
+        if (!h.complete) {
+          await this._queue(address, async () => {
+            if (!(await this._connectLock(lock))) return;
+            try {
+              await this._readHistory(lock, 20000);
+              this.emit("historyChanged", address);
+            } finally {
+              await this._releaseLock(lock);
+            }
+          }, "Reading older history").catch((e) => console.error("Background history read failed", e && e.message || e));
+          continue;
+        }
+        const c = this._cachedCredentials(address, lock);
+        if (!c || Date.now() - c.checkedAt > CREDENTIALS_MAX_AGE_MS) {
+          const r = await this._queue(address, () => this._readCredentials(address), "Checking the access list")
+            .catch((e) => console.error("Background access list read failed", e && e.message || e));
+          if (r) this.emit("credentialsChanged", address);
+        }
+      }
+    } finally {
+      this.upkeepBusy = false;
     }
   }
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.0] - 2026-12-13
+- Faster lock commands: an unlock took about 8 seconds, almost all of it connecting. Now about 2 to 3 seconds
+  - Gateway firmware 0.4.1 (offered on the Gateway page) remembers each lock's Bluetooth layout instead of
+    rediscovering it on every connect, uses faster connection timing, and no longer cuts connect attempts short
+  - The lock's name, model and firmware strings are read once per add-on start instead of on every connect
+- Activity opens instantly from the saved history, which the add-on keeps up to date by itself. Refresh still asks
+  the lock straight away. Older history is read in the background, a little at a time while the lock is idle
+- The Access tab opens instantly from a saved copy of the PIN codes, cards and fingerprints, updated after every
+  change made here and re-checked with the lock once a day (changes made on the keypad itself show up then, or
+  on Refresh). It shows when it was last checked
+- The gateway's status page lists recent lock connections with their timings
+- Log lines have timestamps
+
 ## [0.7.3] - 2026-12-13
 - Fix adding a PIN with a start and end date: it always failed with "offset out of range" (a bug in the
   ttlock-sdk-js library, now patched at build time). Permanent PINs were not affected

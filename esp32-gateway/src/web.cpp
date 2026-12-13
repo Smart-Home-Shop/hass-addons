@@ -99,6 +99,7 @@ footer{color:var(--mut);font-size:13px;margin-top:10px}
 <section><h2>Device</h2><dl id="dev"></dl></section>
 </div>
 <section><h2>Nearby TTLock locks</h2><div id="locks"></div></section>
+<section><h2>Recent lock connections</h2><div id="conns"></div></section>
 <footer id="foot"></footer>
 </main><script>
 const $=id=>document.getElementById(id);
@@ -124,6 +125,9 @@ async function tick(){
   table('locks',['Name','Address','Signal','Battery','State','Seen'],locks.map(l=>[l.name||'—',l.address,sig(l.rssi),
    l.battery!=null?l.battery+'%':'—',l.connected?['in use','ok']:l.pairable?['ready to pair','warn']:[l.unlocked?'paired · unlocked':'paired · locked'],
    l.ageSecs<5?'now':dur(l.ageSecs)+' ago']),'None heard yet. Locks advertise every few seconds; touch the keypad to wake one.');
+  table('conns',['Lock','When','Link','Tries','Layout','GATT','Interval'],(s.recentConnects||[]).map(c=>[c.name,c.agoSecs<5?'now':dur(c.agoSecs)+' ago',
+   c.ok?[(c.connectMs/1000).toFixed(1)+' s',c.connectMs<2500?'ok':'warn']:['failed ('+(c.error||'?')+')','bad'],String(c.attempts),c.cachedLayout?'cached':'read',
+   c.gattOps+' ops · '+(c.gattMs/1000).toFixed(1)+' s',(c.intervalMs?c.intervalMs+' ms':'—')+(c.peerIntervalMs?' (lock asked '+c.peerIntervalMs+')':'')]),'None yet.');
   $('foot').textContent='Updated '+new Date().toLocaleTimeString()+'. Signal better than about -80 dBm is needed for reliable control.';
  }catch(e){$('sub').textContent='gateway not responding'}
 }
