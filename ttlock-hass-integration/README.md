@@ -3,37 +3,32 @@
 > This is a **WORK IN PROGRESS**. Help with testing and report bugs [here](https://github.com/Smart-Home-Shop/hass-addons/issues).
 
 ## Requirements
-- Bluetooth adapter compatible with [@abandonware/noble](https://github.com/abandonware/noble)
-- MQTT broker (optional but recommended if you want to report lock status in HA and use it for automations)
+- An MQTT broker (the Mosquitto add-on) to get the locks into Home Assistant
+- Bluetooth near the locks: either a Bluetooth adapter on the Home Assistant machine
+  ([@abandonware/noble](https://github.com/abandonware/noble) compatible), or a network gateway such as the
+  ESP32 BLE gateway, which can sit right next to the locks
 
 ## Features
-- Ingress Web UI for
-  - Pair new lock
-  - Unpair lock
+- Web UI (TTLock in the sidebar), works on phones, light and dark
+  - Gateway setup: find gateways on the network, test the key, save and restart
+  - Pair and unpair locks; see which nearby locks are still paired to another account (e.g. the TTLock app)
   - Lock / unlock
-  - Manage auto-lock time
-  - Manage sound on/off
-  - Add / edit PIN codes
-  - Add / remove IC Cards
-  - Add / remove fingerprints
-  - View operations log
-  - Get updates about lock / unlock status
-- (optional) HA reporting and controling via `lock` domain device using MQTT discovery
-  - Signal level
-  - Battery level
-  - Lock/unlock status
+  - PIN codes, IC cards and fingerprints, with validity periods
+  - Auto-lock time, sound on/off
+  - Activity log in plain English
+- Home Assistant entities via MQTT discovery: lock, battery, signal strength; unavailable when the add-on stops
 
 ## Screenshots
 
-### Lock list  
-![Lock list](https://raw.githubusercontent.com/kind3r/hass-addons/master/ttlock-hass-integration/img/frontend1.png)  
+### Locks
+![Locks](img/home.png)
 
-### Credentials  
-![Credentials](https://raw.githubusercontent.com/kind3r/hass-addons/master/ttlock-hass-integration/img/frontend2.png)  
+### Gateway setup
+![Gateway setup](img/gateway.png)
 
-### Add fingerprint  
-![Add fingerprint](https://raw.githubusercontent.com/kind3r/hass-addons/master/ttlock-hass-integration/img/frontend3.png)  
+### Lock settings
+![Lock settings](img/settings.png)
 
 ### HA device
-![HA device](https://raw.githubusercontent.com/kind3r/hass-addons/master/ttlock-hass-integration/img/ha1.png)  
+![HA device](img/ha1.png)  
 

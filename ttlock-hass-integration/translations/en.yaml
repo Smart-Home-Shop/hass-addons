@@ -1,0 +1,30 @@
+configuration:
+  gateway:
+    name: Gateway
+    description: >-
+      Easier: set the gateway up from the add-on's web UI (TTLock in the sidebar), which overrides
+      these options. "noble" = a network gateway such as the ESP32 BLE gateway; "none" = this machine's Bluetooth.
+  gateway_host:
+    name: Gateway address
+    description: IP address or hostname of the network gateway.
+  gateway_port:
+    name: Gateway port
+    description: Usually 8080 for the ESP32 gateway.
+  gateway_key:
+    name: Gateway key
+    description: The 32-character AES key shown by the gateway.
+  gateway_user:
+    name: Gateway username
+    description: Defaults to admin.
+  gateway_pass:
+    name: Gateway password
+    description: Defaults to admin.
+  ignore_crc:
+    name: Ignore bad checksums
+    description: Accept replies with a bad CRC. Some locks send them even though the data is fine.
+  debug_communication:
+    name: Log lock communication
+  debug_mqtt:
+    name: Log MQTT messages
+  gateway_debug:
+    name: Log gateway messages

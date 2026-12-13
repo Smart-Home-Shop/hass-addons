@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.5.0] - 2026-12-13 (Smart Home Shop fork)
+- New web UI: rewritten without a build step (Preact + htm), light/dark, works on phones
+- Gateway setup in the web UI: find gateways on the network (mDNS), test the key, save and restart; overrides the Configuration tab
+- Gateway health on the home screen (online, network, firmware, locks it can hear) for gateways that serve /api/status
+- Shows locks that are still paired to another account (e.g. the TTLock app), with what to do
+- Clear messages when pairing, locking or unlocking fails
+- Activity log: plain-English descriptions, filters, grouped by day
+- MQTT: availability (entities go unavailable when the add-on stops), battery updates now reach Home Assistant,
+  modern entity naming, discovery re-sent when Home Assistant restarts
+- Defaults: gateway port 8080, user/password admin
+
 ## [0.4.12] - 2026-12-13 (Smart Home Shop fork)
 - Build on current Home Assistant: declare base images in build.yaml (the Supervisor no longer supplies BUILD_FROM)
 - Drop the armhf, armv7 and i386 builds; Home Assistant no longer publishes base images for them

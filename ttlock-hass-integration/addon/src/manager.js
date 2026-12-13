@@ -44,6 +44,11 @@ class Manager extends EventEmitter {
     this.pairedLocks = new Map();
     /** @type {Map<string, import('ttlock-sdk-js').TTLock>} Locks that are pairable and were seen during the BLE scan */
     this.newLocks = new Map();
+    /** @type {Map<string, {address: string, name: string, rssi: number, battery: number, lastSeen: number}>} Locks seen that are paired to another account (e.g. the TTLock app) */
+    this.foreignLocks = new Map();
+    /** @type {string|undefined} last pairing failure, for the UI */
+    this.lastError = undefined;
+    this.gatewayIncomplete = false;
     /** @type {Set<string>} Locks found during scan that we need to connect to at least once to get their information */
     this.connectQueue = new Set();
     /** @type {'none'|'noble'} */
@@ -101,6 +106,7 @@ class Manager extends EventEmitter {
   }
 
   updateClientLockDataFromStore() {
+    if (!this.client) return;
     const lockData = store.getLockData();
     this.client.setLockData(lockData);
   }
@@ -119,6 +125,7 @@ class Manager extends EventEmitter {
   }
 
   async startScan() {
+    if (!this.client) return false;
     if (!this.scanning) {
       await this.client.stopMonitor();
       const res = await this.client.startScanLock();
@@ -131,6 +138,7 @@ class Manager extends EventEmitter {
   }
 
   async stopScan() {
+    if (!this.client) return false;
     if (this.scanning) {
       if (typeof this.scanTimer != "undefined") {
         clearTimeout(this.scanTimer);
@@ -154,31 +162,63 @@ class Manager extends EventEmitter {
   }
 
   /**
+   * Locks paired to another account. The SDK reports a lock only once, so
+   * re-read each one: when it has been reset in the meantime, it moves to the
+   * locks ready to pair.
+   */
+  getForeignVisible() {
+    const out = new Map();
+    for (const [address, lock] of this.foreignLocks) {
+      if (!lock.isInitialized()) {
+        console.log("Lock reset since it was found, ready to pair:", address);
+        this.foreignLocks.delete(address);
+        this.newLocks.set(address, lock);
+        continue;
+      }
+      out.set(address, {
+        address: address,
+        name: lock.getName(),
+        rssi: lock.getRssi(),
+        battery: lock.getBattery(),
+        lastSeen: lock.lastSeen || Date.now()
+      });
+    }
+    return out;
+  }
+
+  /**
    * Init a new lock
    * @param {string} address MAC address
    */
   async initLock(address) {
     const lock = this.newLocks.get(address);
-    if (typeof lock != "undefined") {
-      if (!(await this._connectLock(lock))) {
-        return false;
-      }
-      try {
-        let res = await lock.initLock();
-        if (res != false) {
-          this.pairedLocks.set(lock.getAddress(), lock);
-          this.newLocks.delete(lock.getAddress());
-          this._bindLockEvents(lock);
-          this.emit("lockPaired", lock);
-          return true;
-        }
-        return false;
-      } catch (error) {
-        console.error(error);
-        return false;
-      }
+    if (typeof lock == "undefined") {
+      this.pairError = "That lock is no longer in pairing mode. Wake it by touching the keypad, then scan again.";
+      return false;
     }
-    return false;
+    if (this.scanning) {
+      await this.stopScan();
+    }
+    if (!(await this._connectLock(lock))) {
+      this.pairError = "Could not connect to the lock. Touch the keypad to keep it awake, move the gateway closer, then try again.";
+      return false;
+    }
+    try {
+      let res = await lock.initLock();
+      if (res != false) {
+        this.pairedLocks.set(lock.getAddress(), lock);
+        this.newLocks.delete(lock.getAddress());
+        this._bindLockEvents(lock);
+        this.emit("lockPaired", lock);
+        return true;
+      }
+      this.pairError = "The lock refused pairing. Make sure it is reset (not paired in the TTLock app) and try again.";
+      return false;
+    } catch (error) {
+      console.error(error);
+      this.pairError = "Pairing failed part-way: " + (error && error.message ? error.message : error) + ". If the lock no longer responds, factory-reset it and pair again.";
+      return false;
+    }
   }
 
   async unlockLock(address) {
@@ -654,6 +694,9 @@ class Manager extends EventEmitter {
         listChanged = true;
       }
     } else if (!lock.isInitialized()) {
+      if (this.foreignLocks.delete(lock.getAddress())) {
+        listChanged = true;
+      }
       if (!this.newLocks.has(lock.getAddress())) {
         // this._bindLockEvents(lock);
         // check if lock is in pairing mode
@@ -667,7 +710,25 @@ class Manager extends EventEmitter {
         }
       }
     } else {
-      console.log("Discovered unknown lock:", lock.toJSON());
+      // paired, but not to us: usually still in the TTLock app
+      const address = lock.getAddress();
+      if (!this.foreignLocks.has(address)) {
+        console.log("Lock paired to another account:", address, lock.getName());
+        listChanged = true;
+      }
+      if (this.newLocks.delete(address)) {
+        listChanged = true;
+      }
+      lock.lastSeen = Date.now();
+      if (!lock._foreignBound) {
+        // adverts keep updating the TTLock object; track when we last heard it
+        lock._foreignBound = true;
+        lock.on("updated", () => {
+          lock.lastSeen = Date.now();
+          if (!lock.isInitialized()) this.emit("lockListChanged");
+        });
+      }
+      this.foreignLocks.set(address, lock);
     }
 
     if (listChanged) {

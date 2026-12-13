@@ -15,10 +15,6 @@ if $(bashio::config.true "ignore_crc"); then
   echo "IGNORE CRC TRUE"
   export TTLOCK_IGNORE_CRC=1
 fi
-if $(bashio::config.equals "gateway" "noble"); then
-  echo "Disable noble auto-binding"
-  export NOBLE_WEBSOCKET=1
-fi
 if $(bashio::config.true "debug_communication"); then
   echo "Debug communication ON"
   export TTLOCK_DEBUG_COMM=1

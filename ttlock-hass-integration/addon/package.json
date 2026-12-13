@@ -1,6 +1,6 @@
 {
   "name": "ttlock-hass-integration",
-  "version": "0.2.1",
+  "version": "0.5.0",
   "description": "Integration of the offline TTLock sdk into Home Assistant",
   "main": "index.js",
   "scripts": {
@@ -31,7 +31,9 @@
     "async-mqtt": "^2.6.1",
     "express": "^4.17.1",
     "ttlock-sdk-js": "^0.3.14",
-    "ws": "^7.4.2"
+    "ws": "^7.4.2",
+    "multicast-dns": "^7.2.5",
+    "crypto-js": "^4.2.0"
   },
   "devDependencies": {
     "@types/express": "^4.17.9",

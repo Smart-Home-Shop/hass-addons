@@ -3,6 +3,8 @@
 const WebSocket = require('ws');
 const manager = require("../src/manager");
 const store = require("../src/store");
+const gateway = require("../src/gateway");
+const VERSION = require("../package.json").version;
 const Lock = require("./Lock");
 const Message = require("./Message");
 const { sleep } = require("ttlock-sdk-js");
@@ -23,11 +25,7 @@ class WsApi {
   static async sendStatus(wss) {
     const message = new Message();
     message.setType("status");
-    message.setData({
-      startup: manager.getStartupStatus(),
-      scan: manager.getIsScanning() ? 1 : 0,
-      locks: await WsApi.getLocks()
-    });
+    message.setData(await WsApi.getStatusData());
     for (let ws of wss.clients) {
       ws.send(message.toJSON());
     }
@@ -160,6 +158,44 @@ class WsApi {
       address: address,
       operations: operations
     });
+    this.ws.send(message.toJSON());
+  }
+
+  /**
+   * Everything the UI's home screen needs.
+   * startup: -1 starting, 0 ready, 1 errors during startup, 2 gateway needs setting up
+   */
+  static async getStatusData() {
+    const gw = gateway.getSettings();
+    return {
+      version: VERSION,
+      startup: manager.getStartupStatus(),
+      scan: manager.getIsScanning() ? 1 : 0,
+      locks: await WsApi.getLocks(),
+      foreign: [...manager.getForeignVisible().values()],
+      gateway: {
+        mode: gw.gateway,
+        host: gw.gateway_host,
+        port: gw.gateway_port,
+        source: gw.source,
+        health: gateway.getHealth()
+      },
+      lastError: manager.lastError
+    };
+  }
+
+  /** Gateway settings for the setup form (the UI is behind Home Assistant's admin auth). */
+  async sendGatewaySettings() {
+    const message = new Message();
+    message.setType("gatewaySettings");
+    message.setData(gateway.getSettings());
+    this.ws.send(message.toJSON());
+  }
+
+  async sendGatewayResult(kind, result) {
+    const message = new Message();
+    message.setType(kind);
+    message.setData(result);
     this.ws.send(message.toJSON());
   }
 

@@ -6,6 +6,7 @@ const manager = require("../src/manager");
 const store = require('../src/store');
 const Message = require("./Message");
 const WsApi = require("./WsApi");
+const gateway = require("../src/gateway");
 
 module.exports = async (server) => {
   const wss = new WebSocket.Server({
@@ -29,6 +30,7 @@ module.exports = async (server) => {
   manager.on("lockUpdated", sendLockStatusUpdate);
   manager.on("scanStart", sendStatusUpdate);
   manager.on("scanStop", sendStatusUpdate);
+  manager.on("gatewayHealth", sendStatusUpdate);
 
   wss.on('connection', (ws) => {
 
@@ -49,14 +51,52 @@ module.exports = async (server) => {
 
           case "pair": // pair a lock
             if (msg.data && msg.data.address) {
+              manager.pairError = undefined;
               const paired = await manager.initLock(msg.data.address);
               if (!paired) {
+                api.sendError(manager.pairError || "Pairing failed", msg);
                 const locks = manager.getNewVisible();
                 const lock = locks.get(msg.data.address);
                 if (lock) {
                   WsApi.sendLockStatus(wss, lock);
                 }
               }
+              sendStatusUpdate();
+            }
+            break;
+
+          case "gatewayGet":
+            api.sendGatewaySettings();
+            break;
+
+          case "gatewayTest":
+            try {
+              api.sendGatewayResult("gatewayTest", await gateway.test(msg.data || {}));
+            } catch (error) {
+              api.sendGatewayResult("gatewayTest", { ok: false, error: String(error && error.message || error) });
+            }
+            break;
+
+          case "gatewayDiscover":
+            try {
+              api.sendGatewayResult("gatewayDiscover", { gateways: await gateway.discover() });
+            } catch (error) {
+              api.sendGatewayResult("gatewayDiscover", { gateways: [], error: String(error && error.message || error) });
+            }
+            break;
+
+          case "gatewaySave": // save, then restart the add-on to apply
+            try {
+              await gateway.saveSettings(msg.data || {});
+              api.sendGatewayResult("gatewaySave", { ok: true, restarting: true });
+              setTimeout(() => {
+                gateway.restartAddon().catch((error) => {
+                  console.error(error);
+                  api.sendError("Saved, but the restart failed: " + error.message + ". Restart the add-on from its Info tab.", msg);
+                });
+              }, 500);
+            } catch (error) {
+              api.sendGatewayResult("gatewaySave", { ok: false, error: error.message });
             }
             break;
 
@@ -64,6 +104,7 @@ module.exports = async (server) => {
             if (msg.data && msg.data.address) {
               const result = await manager.lockLock(msg.data.address);
               if (!result) {
+                api.sendError("Could not lock. The lock may be out of range or asleep; try again.", msg);
                 const locks = manager.getPairedVisible();
                 const lock = locks.get(msg.data.address);
                 if (lock) {
@@ -77,6 +118,7 @@ module.exports = async (server) => {
             if (msg.data && msg.data.address) {
               const result = await manager.unlockLock(msg.data.address);
               if (!result) {
+                api.sendError("Could not unlock. The lock may be out of range or asleep; try again.", msg);
                 const locks = manager.getPairedVisible();
                 const lock = locks.get(msg.data.address);
                 if (lock) {
@@ -241,7 +283,7 @@ module.exports = async (server) => {
           case "operations":
             if (msg.data && msg.data.address) {
               const operations = await manager.getOperationLog(msg.data.address);
-              if (operations === false) {
+              if (!operations) {
                 api.sendError("Failed getting operation log", msg);
               } else {
                 api.sendOperationLog(msg.data.address, operations);

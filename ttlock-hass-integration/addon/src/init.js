@@ -34,17 +34,28 @@ module.exports = async (options) => {
   }
   await store.loadData();
 
+  // gateway settings: saved from the web UI, else the Supervisor options
+  const gateway = require("./gateway");
+  await gateway.init(options.settingsPath || "/data", {
+    gateway: options.gateway,
+    gateway_host: options.gateway_host,
+    gateway_port: options.gateway_port,
+    gateway_key: options.gateway_key,
+    gateway_user: options.gateway_user,
+    gateway_pass: options.gateway_pass
+  });
+  const gw = gateway.getSettings();
+  console.log(`Gateway: ${gw.gateway === "noble" ? gw.gateway_host + ":" + gw.gateway_port : "local Bluetooth"} (settings from ${gw.source === "ui" ? "web UI" : "add-on options"})`);
+
 
   // initialize manager
   const manager = require("./manager");
-  if (options.gateway  && options.gateway == "noble") {
-    manager.setNobleGateway(
-      options.gateway_host,
-      options.gateway_port,
-      options.gateway_key,
-      options.gateway_user,
-      options.gateway_pass
-    );
+  const gatewayUsable = gw.gateway == "noble" && !require("./gateway").constructor.validate(gw);
+  if (gatewayUsable) {
+    manager.setNobleGateway(gw.gateway_host, gw.gateway_port, gw.gateway_key, gw.gateway_user, gw.gateway_pass);
+  } else if (gw.gateway == "noble") {
+    console.log("Gateway settings incomplete; set them up in the web UI");
+    manager.gatewayIncomplete = true;
   }
   var ha;
   if (options.mqttHost && options.mqttUser && options.mqttPass) {
@@ -57,7 +68,13 @@ module.exports = async (options) => {
     await ha.connect();
   }
 
-  await manager.init();
+  if (gw.gateway == "noble" && !gatewayUsable) {
+    // no usable gateway yet: don't fall back to a Bluetooth adapter the host may not have
+    manager.startupStatus = 2;
+  } else {
+    await manager.init();
+  }
+  gateway.startHealthChecks(() => manager.emit("gatewayHealth"));
 
   // create express app
   const express = require("express");
@@ -79,14 +96,15 @@ module.exports = async (options) => {
     localIP = options.localIP;
   }
   app.use((req, res, next) => {
-    if (!localIP.includes(req.ip)) {
+    if (!process.env.ALLOW_ANY_IP && !localIP.includes(req.ip)) {
       res.status(403).send("Denied");
     } else {
       next();
     }
   });
 
-  app.use("/frontend", express.static("frontend"));
+  app.use("/frontend", express.static("frontend", { maxAge: 0, etag: true }));
+  app.get("/", (req, res) => res.redirect("frontend/"));
   // app.use("/api", require("../api/index_old"));
 
   const server = app.listen(port, () => {

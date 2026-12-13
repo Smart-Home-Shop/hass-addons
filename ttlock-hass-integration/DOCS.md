@@ -1,10 +1,12 @@
 ## How to use
-- Install addon (it will take a while to build the docker image, be patient)
-- (optional) Install an MQTT broker addon (such as Mosquitto)
-- (optional) Configure gateway options (see below)
-- Open Web UI (from Supervisor -> TTLock or from the sidebar)
-- Pair a lock (lock needs to be awake when starting the addon or running a BLE scan manually and during pairing, to keep the lock awake just touch the keyboard)
-- If you installed the MQTT broker the device should now be visibile as a `lock`
+1. Install the add-on and an MQTT broker (the Mosquitto add-on), and add the MQTT integration.
+2. Start the add-on and open **TTLock** from the sidebar.
+3. If you use a network gateway (such as the ESP32 BLE gateway), press the gateway icon at the top right:
+   **Find gateways** or enter its address, paste its key, **Test**, then **Save and restart**.
+4. Delete the lock from the TTLock app (or factory-reset it). A lock can only belong to one account; the home
+   screen lists locks that are still paired elsewhere.
+5. Touch the lock's keypad to wake it, press **Scan for locks**, then **Pair**.
+6. The lock appears in Home Assistant as a `lock` with battery and signal sensors.
 
 ## Known issues
 - Low BLE signal (which seems to be the case in general) can lead to
@@ -17,11 +19,11 @@
 
 If your HA host does not have a Bluetooth adapter, you can use another computer/PI/ESP32 (in the near future) as a gateway. This is not related to the TTLock G2 gateway.  
 
-Use the Configure tab to specify gateway options:
+The web UI is the easiest way to set the gateway up. You can also use the Configuration tab:
 ```yaml
 gateway: "noble"
 gateway_host: "192.168.1.10"
-gateway_port: 80
+gateway_port: 8080
 gateway_key: "00112233445566778899aabbccddeeff"
 gateway_user: "admin"
 gateway_pass: "admin"

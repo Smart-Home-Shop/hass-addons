@@ -1,8 +1,10 @@
-'use stricet';
+'use strict';
 
 const mqtt = require('async-mqtt');
 const manager = require('./manager');
 const { LockedStatus } = require('ttlock-sdk-js');
+
+const AVAILABILITY_TOPIC = "ttlock/availability";
 
 class HomeAssistant {
   /**
@@ -27,19 +29,45 @@ class HomeAssistant {
     manager.on("lockConnected", this._onLockConnected.bind(this));
     manager.on("lockUnlock", this._onLockUnlock.bind(this));
     manager.on("lockLock", this._onLockLock.bind(this));
-    manager.on("lockBatteryUpdated", this._onLockBatteryUpdated.bind(this));
+    // the manager emits "lockUpdated" for battery and settings changes
+    manager.on("lockUpdated", this._onLockBatteryUpdated.bind(this));
   }
 
   async connect() {
     if (!this.connected) {
       this.client = await mqtt.connectAsync(this.mqttUrl, {
         username: this.mqttUser,
-        password: this.mqttPass
+        password: this.mqttPass,
+        will: { topic: AVAILABILITY_TOPIC, payload: "offline", retain: true, qos: 1 }
       });
       this.client.on("message", this._onMQTTMessage.bind(this));
+      this.client.on("connect", () => this._publishOnline());
       await this.client.subscribe("ttlock/+/set");
+      // Home Assistant announces restarts here; re-send discovery so entities come back
+      await this.client.subscribe(this.discovery_prefix + "/status");
       this.connected = true;
+      await this._publishOnline();
       console.log("MQTT connected");
+    }
+  }
+
+  async _publishOnline() {
+    try {
+      await this.client.publish(AVAILABILITY_TOPIC, "online", { retain: true, qos: 1 });
+    } catch (error) {
+      console.error("MQTT availability publish failed", error);
+    }
+  }
+
+  async _republishAll() {
+    this.configuredLocks.clear();
+    for (const [, lock] of manager.getPairedVisible()) {
+      try {
+        await this.configureLock(lock);
+        await this.updateLockState(lock);
+      } catch (error) {
+        console.error(error);
+      }
     }
   }
 
@@ -75,8 +103,10 @@ class HomeAssistant {
       const configLockTopic = this.discovery_prefix + "/lock/" + id + "/lock/config";
       const lockPayload = {
         unique_id: "ttlock_" + id,
-        name: name,
+        name: null, // the device name is used for the main entity
+        has_entity_name: true,
         device: device,
+        availability_topic: AVAILABILITY_TOPIC,
         state_topic: "ttlock/" + id,
         command_topic: "ttlock/" + id + "/set",
         payload_lock: "LOCK",
@@ -96,9 +126,13 @@ class HomeAssistant {
       const configBatteryTopic = this.discovery_prefix + "/sensor/" + id + "/battery/config";
       const batteryPayload = {
         unique_id: "ttlock_" + id + "_battery",
-        name: name + " Battery",
+        name: "Battery",
+        has_entity_name: true,
         device: device,
+        availability_topic: AVAILABILITY_TOPIC,
         device_class: "battery",
+        state_class: "measurement",
+        entity_category: "diagnostic",
         unit_of_measurement: "%",
         state_topic: "ttlock/" + id,
         value_template: "{{ value_json.battery }}",
@@ -112,10 +146,15 @@ class HomeAssistant {
       const configRssiTopic = this.discovery_prefix + "/sensor/" + id + "/rssi/config";
       const rssiPayload = {
         unique_id: "ttlock_" + id + "_rssi",
-        name: name + " RSSI",
+        name: "Signal strength",
+        has_entity_name: true,
         device: device,
-        unit_of_measurement: "dB",
-        icon: "mdi:signal",
+        availability_topic: AVAILABILITY_TOPIC,
+        device_class: "signal_strength",
+        state_class: "measurement",
+        entity_category: "diagnostic",
+        enabled_by_default: false,
+        unit_of_measurement: "dBm",
         state_topic: "ttlock/" + id,
         value_template: "{{ value_json.rssi }}",
       }
@@ -136,7 +175,12 @@ class HomeAssistant {
     if (this.connected) {
       const id = this.getLockId(lock);
       const stateTopic = "ttlock/" + id;
-      const lockedStatus = await lock.getLockStatus();
+      let lockedStatus = LockedStatus.UNKNOWN;
+      try {
+        lockedStatus = await lock.getLockStatus();
+      } catch (error) {
+        // lock reset or not connected: publish what we know without a state
+      }
       let statePayload = {
         battery: lock.getBattery(),
         rssi: lock.getRssi(),
@@ -148,7 +192,11 @@ class HomeAssistant {
       if (process.env.MQTT_DEBUG == "1") {
         console.log("MQTT Publish", stateTopic, JSON.stringify(statePayload));
       }
-      const res = await this.client.publish(stateTopic, JSON.stringify(statePayload), { retain: true });
+      try {
+        await this.client.publish(stateTopic, JSON.stringify(statePayload), { retain: true });
+      } catch (error) {
+        console.error("MQTT publish failed", error.message);
+      }
     }
   }
 
@@ -202,6 +250,13 @@ class HomeAssistant {
      * Topic: ttlock/e1581b3a605e/set
        Message: UNLOCK
      */
+    if (topic == this.discovery_prefix + "/status") {
+      if (message.toString("utf8") == "online") {
+        console.log("Home Assistant restarted; re-sending MQTT discovery");
+        setTimeout(() => this._republishAll(), 2000);
+      }
+      return;
+    }
     let topicArr = topic.split("/");
     if (topicArr.length == 3 && topicArr[0] == "ttlock" && topicArr[2] == "set" && topicArr[1].length == 12) {
       let address = "";

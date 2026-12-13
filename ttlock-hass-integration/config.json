@@ -1,8 +1,8 @@
 {
   "name": "TTLock",
-  "version": "0.4.12",
+  "version": "0.5.0",
   "slug": "ttlock-hass-integration",
-  "description": "Integration of the offline TTLock SDK into Home Assistant",
+  "description": "Manage TTLock locks locally over Bluetooth or an ESP32 gateway, without the TTLock cloud",
   "url": "https://github.com/Smart-Home-Shop/hass-addons",
   "panel_icon": "mdi:key-wireless",
   "startup": "application",
