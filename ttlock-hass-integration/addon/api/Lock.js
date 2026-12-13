@@ -40,18 +40,19 @@ class Lock {
     const lock = new Lock();
 
     lock.address = lockObject.getAddress();
-    lock.name = lockObject.getName();
+    lock.name = String(lockObject.getName() || "").replace(/[\0\s]+$/, "");
     lock.paired = lockObject.isPaired();
     lock.connected = lockObject.isConnected();
     lock.rssi = lockObject.getRssi();
     lock.battery = lockObject.getBattery();
-    try {
-      lock.autoLockTime = await lockObject.getAutolockTime();
-      lock.locked = await lockObject.getLockStatus();
-      lock.audio  = (await lockObject.getLockSound()) == AudioManage.TURN_ON ? true : false;
-    } catch (error) {
-      // new locks don't have this data
-    }
+    // Report what the SDK already knows. The getters query the lock when a
+    // value is unknown, and a status report must never send commands: on a
+    // lock that can't answer one (e.g. the S31 and its sound setting) that
+    // query repeats on every connect and collides with lock/unlock.
+    lock.autoLockTime = typeof lockObject.autoLockTime == "number" ? lockObject.autoLockTime : -1;
+    lock.locked = typeof lockObject.lockedStatus == "number" ? lockObject.lockedStatus : -1;
+    if (lockObject.lockSound == AudioManage.TURN_ON) lock.audio = true;
+    else if (lockObject.lockSound == AudioManage.TURN_OFF) lock.audio = false;
     lock.hasAutoLock = lockObject.hasAutolock();
     lock.hasPasscode = lockObject.hasPassCode();
     lock.hasCard = lockObject.hasICCard();

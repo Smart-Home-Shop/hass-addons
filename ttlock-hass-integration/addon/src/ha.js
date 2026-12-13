@@ -88,7 +88,7 @@ class HomeAssistant {
     if (this.connected && !this.configuredLocks.has(lock.getAddress())) {
       // setup lock entity
       const id = this.getLockId(lock);
-      const name = lock.getName();
+      const name = String(lock.getName() || "").replace(/[\0\s]+$/, "");
       const device = {
         identifiers: [
           "ttlock_" + id
@@ -175,12 +175,8 @@ class HomeAssistant {
     if (this.connected) {
       const id = this.getLockId(lock);
       const stateTopic = "ttlock/" + id;
-      let lockedStatus = LockedStatus.UNKNOWN;
-      try {
-        lockedStatus = await lock.getLockStatus();
-      } catch (error) {
-        // lock reset or not connected: publish what we know without a state
-      }
+      // cached value only: querying here would collide with lock/unlock
+      const lockedStatus = typeof lock.lockedStatus == "number" ? lock.lockedStatus : LockedStatus.UNKNOWN;
       let statePayload = {
         battery: lock.getBattery(),
         rssi: lock.getRssi(),

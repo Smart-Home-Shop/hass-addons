@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.5.1] - 2026-12-13
+- Fix lock/unlock failing with "Command already in progress": status reports no longer query the lock
+  (locks that never answer a query, such as the S31's sound setting, re-sent it on every connect)
+- Trim padding from lock names
+
 ## [0.5.0] - 2026-12-13 (Smart Home Shop fork)
 - New web UI: rewritten without a build step (Preact + htm), light/dark, works on phones
 - Gateway setup in the web UI: find gateways on the network (mDNS), test the key, save and restart; overrides the Configuration tab
