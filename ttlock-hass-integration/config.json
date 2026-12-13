@@ -1,6 +1,6 @@
 {
   "name": "TTLock",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "slug": "ttlock-hass-integration",
   "description": "Manage TTLock locks locally over Bluetooth or an ESP32 gateway, without the TTLock cloud",
   "url": "https://github.com/Smart-Home-Shop/hass-addons",

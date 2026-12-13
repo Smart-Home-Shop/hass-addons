@@ -198,6 +198,13 @@ class Gateway {
    * plain TCP connection to the websocket port, and report no details.
    */
   startHealthChecks(onChange) {
+    this.onHealthChange = onChange;
+    this.healthTimer = setInterval(() => this.checkHealth(), 10000);
+    return this.checkHealth();
+  }
+
+  async checkHealth() {
+    const onChange = this.onHealthChange;
     const check = async () => {
       const s = this.getSettings();
       if (s.gateway !== 'noble' || !s.gateway_host) return;
@@ -228,8 +235,7 @@ class Gateway {
       this.health = next;
       if (changed && onChange) onChange(this.health);
     };
-    check();
-    this.healthTimer = setInterval(check, 10000);
+    return check();
   }
 
   /** @returns {Promise<true|string>} true, or why the port can't be reached */
@@ -257,6 +263,9 @@ class Gateway {
    * @returns {Promise<{current?: string, board?: string, available?: string, canUpdate: boolean, reason?: string}>}
    */
   async firmwareStatus() {
+    // never decide from a stale or failed reading (e.g. just after a restart)
+    const old = this.health || {};
+    if (!old.reachable || old.details === false || Date.now() - (old.checked || 0) > 15000) await this.checkHealth();
     const h = this.health || {};
     const images = await this.firmwareManifest();
     const out = { current: h.version, board: h.board, canUpdate: false };
@@ -293,8 +302,39 @@ class Gateway {
     const data = await fs.readFile(__dirname + '/../firmware/' + img.file);
     if (data.length !== img.size) throw new Error('The bundled firmware file is damaged');
 
-    onProgress({ stage: 'Authorising' });
     const base = `http://${s.gateway_host}`;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this._upload(base, s, img, data, onProgress);
+        break;
+      } catch (error) {
+        // the gateway refused (bad login, image rejected): retrying won't help
+        if (error.refused || attempt >= 2) throw error;
+        console.log(`Firmware upload failed (${error.message}); the gateway keeps its firmware. Retrying.`);
+        onProgress({ stage: 'Retrying' });
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+    }
+
+    onProgress({ stage: 'Restarting' });
+    const deadline = Date.now() + 90000;
+    await new Promise((r) => setTimeout(r, 4000));
+    while (Date.now() < deadline) {
+      try {
+        const st = await (await fetch(`${base}/api/status`, { signal: AbortSignal.timeout(3000) })).json();
+        if (st.version === img.version) {
+          await this.checkHealth();
+          return { ok: true, version: st.version };
+        }
+      } catch (error) { /* still rebooting */ }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    throw new Error('The gateway did not come back on the new firmware within 90 seconds');
+  }
+
+  /** One upload attempt: fresh challenge, stream the image, wait for the verdict. */
+  async _upload(base, s, img, data, onProgress) {
+    onProgress({ stage: 'Authorising' });
     const ch = await (await fetch(`${base}/api/ota/challenge`, { signal: AbortSignal.timeout(5000) })).json();
     const auth = CryptoJS.AES.encrypt(`${s.gateway_user}:${s.gateway_pass}`, CryptoJS.enc.Hex.parse(s.gateway_key), {
       iv: CryptoJS.enc.Hex.parse(ch.challenge), mode: CryptoJS.mode.CBC, padding: CryptoJS.pad.ZeroPadding,
@@ -305,18 +345,20 @@ class Gateway {
       const req = require('http').request(`${base}/api/ota`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': data.length, 'X-Auth': auth, 'X-MD5': img.md5 },
-        timeout: 120000,
+        timeout: 30000, // idle: data should flow continuously, so a stall fails fast
       }, (res) => {
         let body = '';
         res.on('data', (c) => body += c);
         res.on('end', () => {
           let j = {};
           try { j = JSON.parse(body); } catch (e) { /* not JSON */ }
-          if (res.statusCode === 200) resolve();
-          else reject(new Error(j.error ? `The gateway refused the update: ${j.error}` : `The gateway answered ${res.statusCode}`));
+          if (res.statusCode === 200) return resolve();
+          const e = new Error(j.error ? `The gateway refused the update: ${j.error}` : `The gateway answered ${res.statusCode}`);
+          e.refused = res.statusCode >= 400 && res.statusCode < 600 && !!j.error;
+          reject(e);
         });
       });
-      req.on('timeout', () => req.destroy(new Error('The upload timed out')));
+      req.on('timeout', () => req.destroy(new Error('the upload stalled')));
       req.on('error', reject);
       const CHUNK = 16384;
       let sent = 0;
@@ -332,18 +374,6 @@ class Gateway {
       };
       pump();
     });
-
-    onProgress({ stage: 'Restarting' });
-    const deadline = Date.now() + 90000;
-    await new Promise((r) => setTimeout(r, 4000));
-    while (Date.now() < deadline) {
-      try {
-        const st = await (await fetch(`${base}/api/status`, { signal: AbortSignal.timeout(3000) })).json();
-        if (st.version === img.version) return { ok: true, version: st.version };
-      } catch (error) { /* still rebooting */ }
-      await new Promise((r) => setTimeout(r, 2000));
-    }
-    throw new Error('The gateway did not come back on the new firmware within 90 seconds');
   }
 
   getHealth() {

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.6.4] - 2026-12-13
+- Gateway firmware updates: a stalled upload is detected within 30 s and retried once automatically (the
+  gateway keeps its current firmware until a complete, verified image has arrived)
+- The firmware check reads the gateway's status fresh instead of using a stale reading after a restart
+
 ## [0.6.3] - 2026-12-13
 - Fix paired locks missing from the list when they were found during a scan, or when the first connect
   after startup failed (e.g. the lock was asleep)
