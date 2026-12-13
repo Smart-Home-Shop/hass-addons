@@ -27,6 +27,9 @@ gateway_user: "admin"
 gateway_pass: "admin"
 ```
 
+An ESP32 can act as the gateway, using firmware that speaks the protocol of
+[kind3r/esp32-ble-gateway](https://github.com/kind3r/esp32-ble-gateway). Such gateways usually listen on port 8080, not 80.
+
 Please see [ttlock-sdk-js Gateway option](https://github.com/kind3r/ttlock-sdk-js#gateway-option) for running an example gateway server. I am currently working on porting this server to run on ESP32 devices.  
 
 ## Other options

@@ -1,3 +1,7 @@
+> **Smart Home Shop fork** of [kind3r/hass-addons](https://github.com/kind3r/hass-addons), kept building on current
+> Home Assistant: it declares its base images (`build.yaml`), because the Supervisor no longer supplies a default `BUILD_FROM`.
+> Tested with an ESP32-S3 BLE gateway over the `noble` websocket gateway option.
+
 # ttlock-hass-integration
 
 > **Unfortunately I am unable to maintain the project at the moment**. There are multiple variations of TTLocks that behave differently, also BLE communication is very unstable making things very difficult.  
@@ -12,5 +16,5 @@
 
 Please see [ttlock-hass-integration/README.md](./ttlock-hass-integration/README.md) for more information.  
 
-To install add [https://github.com/kind3r/hass-addons](https://github.com/kind3r/hass-addons) to your **Supervisor** -> **Add-on Store** -> **Repositories**.  
+To install add [https://github.com/Smart-Home-Shop/hass-addons](https://github.com/Smart-Home-Shop/hass-addons) to your **Supervisor** -> **Add-on Store** -> **Repositories**.  
 

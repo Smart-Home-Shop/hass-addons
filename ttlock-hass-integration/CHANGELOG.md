@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.12] - 2026-12-13 (Smart Home Shop fork)
+- Build on current Home Assistant: declare base images in build.yaml (the Supervisor no longer supplies BUILD_FROM)
+- Drop the armhf, armv7 and i386 builds; Home Assistant no longer publishes base images for them
+
 ## [0.4.11] - 2021-05-06
 - Bump SDK in attempt at fixing connect limbo
 
