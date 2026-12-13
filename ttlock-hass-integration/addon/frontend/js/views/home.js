@@ -111,6 +111,8 @@ function lockState(lock) {
 function PairedLock({ lock, busyAll }) {
   const [busy, setBusy] = useState(false);
   const activity = useActivity(lock.address);
+  // also busy when the command came from elsewhere (Home Assistant, another browser)
+  const moving = busy || !!(activity && /^(Unlocking|Locking)$/.test(activity.label));
   const st = lockState(lock);
   const act = async (action) => {
     setBusy(true);
@@ -138,8 +140,8 @@ function PairedLock({ lock, busyAll }) {
     </div>
     <div class="big-action">
       ${lock.locked === 0
-        ? html`<${Button} kind="primary" icon="unlock" busy=${busy} disabled=${busyAll} onClick=${() => act('unlock')}>Unlock<//>`
-        : html`<${Button} kind="primary" icon="lock" busy=${busy} disabled=${busyAll} onClick=${() => act('lock')}>Lock<//>`}
+        ? html`<${Button} kind="primary" icon="unlock" busy=${moving} disabled=${busyAll || moving} onClick=${() => act('unlock')}>Unlock<//>`
+        : html`<${Button} kind="primary" icon="lock" busy=${moving} disabled=${busyAll || moving} onClick=${() => act('lock')}>Lock<//>`}
       ${lock.locked === -1 || lock.locked === undefined ? html`<div class="row" style="margin-top:8px">
         <${Button} small icon="unlock" disabled=${busy || busyAll} onClick=${() => act('unlock')}>Unlock<//></div>` : null}
     </div>

@@ -239,7 +239,8 @@ export function OperationsView({ lock }) {
 
     ${error ? html`<${Banner} tone="bad" title="Couldn't refresh the activity log"
       action=${html`<${Button} small onClick=${load}>Retry<//>`}>${error}<//>` : null}
-    ${loading ? html`<div style="margin-bottom:12px"><${ActivityPanel} activity=${activity} idleText="Sending the request…" /></div>` : null}
+    ${loading ? html`<div style="margin-bottom:12px"><${ActivityPanel} activity=${activity} idleText="Sending the request…" /></div>`
+      : activity ? html`<div style="margin-bottom:12px"><${ActivityPanel} compact activity=${activity} /></div>` : null}
 
     ${rows.length === 0
       ? html`<div class="card empty">

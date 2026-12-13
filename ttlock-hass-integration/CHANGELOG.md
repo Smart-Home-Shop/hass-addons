@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.1] - 2026-12-13
+- Lock and Unlock buttons show as busy while a command runs, including one sent from Home Assistant
+- The lock page no longer shows the same activity twice
+
 ## [0.7.0] - 2026-12-13
 - Live progress for everything that talks to a lock: the operation, its current step (connecting, logging in,
   reading PIN codes: 12 read, pairing: creating the admin key, ...), a running timer, how many operations are

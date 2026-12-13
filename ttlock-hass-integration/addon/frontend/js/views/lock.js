@@ -36,7 +36,7 @@ export function LockPage({ address, tab }) {
         </div>
       </div>
     </div>
-    <${ActivityPanel} compact activity=${activity} />
+    ${tab === 'settings' ? html`<${ActivityPanel} compact activity=${activity} />` : null}
     <nav class="tabs">
       ${TABS.map((t) => html`<a href=${`#/lock/${encodeURIComponent(address)}/${t.id}`} class=${t.id === (tab || 'credentials') ? 'on' : ''}>${t.label}</a>`)}
     </nav>

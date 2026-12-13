@@ -139,7 +139,8 @@ export function CredentialsView({ lock }) {
       <div class="small">${loadError}</div>
     <//>` : null}
 
-    ${loading || (busy !== null && activity) ? html`<${ActivityPanel} activity=${activity} idleText="Sending the request…" />` : null}
+    ${loading || (busy !== null && activity) ? html`<${ActivityPanel} activity=${activity} idleText="Sending the request…" />`
+      : html`<${ActivityPanel} compact activity=${activity} />`}
 
     ${!firstLoad && data ? html`
       ${supports.pin ? html`<${PinSection} items=${data.passcodes} disabled=${locked} busy=${busy}
