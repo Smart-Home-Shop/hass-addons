@@ -8,7 +8,16 @@
 5. Touch the lock's keypad to wake it, press **Scan for locks**, then **Pair**.
 6. The lock appears in Home Assistant as a `lock` with battery and signal sensors.
 
+## Gateway firmware updates
+The add-on carries the firmware for the ESP32 gateway. When the gateway runs a different version, the
+Gateway page offers it with an **Update** button. The gateway checks the add-on's key, installs the new
+firmware alongside the current one and only switches once it is verified, so a failed update leaves it
+running the old firmware. Gateways on firmware older than 0.3.0 need one update over USB first. The
+firmware source is in [esp32-gateway](https://github.com/Smart-Home-Shop/hass-addons/tree/master/esp32-gateway).
+
 ## Known issues
+- Some locks send replies with a wrong checksum. The add-on accepts such a reply only when it decrypts
+  with the lock's key and matches the command sent, so **Ignore bad checksums** should stay off.
 - Low BLE signal (which seems to be the case in general) can lead to
   - sometimes failing to pair the lock (make sure you can reset it to factory defaults)
   - failure to read all credentials

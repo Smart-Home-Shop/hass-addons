@@ -24,3 +24,8 @@ Apache License 2.0, as upstream: see [ttlock-hass-integration/LICENSE.md](./ttlo
 Original work © Emanuel Posescu ([kind3r](https://github.com/kind3r)). Changes made in this fork are listed in the
 [changelog](./ttlock-hass-integration/CHANGELOG.md). The add-on installs [ttlock-sdk-js](https://github.com/kind3r/ttlock-sdk-js),
 which is GPL-3.0.
+
+## ESP32 gateway firmware
+[esp32-gateway](esp32-gateway) is firmware for an ESP32-S3 + W5500 board that acts as a network
+Bluetooth gateway for the TTLock add-on (Ethernet with WiFi fallback, status page, updates from the
+add-on). GPL-3.0-or-later.

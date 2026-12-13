@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.6.0] - 2026-12-13
+- Bad checksums are now checked rather than ignored: a reply is accepted only if it decrypts with the
+  lock's key and matches the command sent, so "Ignore bad checksums" can stay off. Fixes the S31, which
+  repeats a stale checksum on error replies
+- Fewer resends on a bad checksum (they made some locks drop the connection)
+- Locks that refuse to report their sound setting are no longer asked on every connect
+- Gateway firmware updates from the add-on: the ESP32 gateway firmware is bundled and offered on the
+  Gateway page when the gateway runs a different version (gateway firmware 0.3.0 or later)
+- ttlock-sdk-js pinned to 0.3.14; the library is patched at build time (addon/patches/apply.js)
+
 ## [0.5.1] - 2026-12-13
 - Fix lock/unlock failing with "Command already in progress": status reports no longer query the lock
   (locks that never answer a query, such as the S31's sound setting, re-sent it on every connect)

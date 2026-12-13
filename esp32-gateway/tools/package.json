@@ -1,0 +1,10 @@
+{
+  "name": "ttgw-probe",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "ws": "^8.18.0",
+    "crypto-js": "^4.2.0"
+  },
+  "license": "GPL-3.0-or-later"
+}

@@ -77,6 +77,26 @@ module.exports = async (server) => {
             }
             break;
 
+          case "gatewayFirmware":
+            api.sendGatewayResult("gatewayFirmware", await gateway.firmwareStatus());
+            break;
+
+          case "gatewayUpdate":
+            if (manager.firmwareUpdating) {
+              api.sendGatewayResult("gatewayUpdate", { ok: false, error: "An update is already running" });
+              break;
+            }
+            manager.firmwareUpdating = true;
+            try {
+              const result = await gateway.updateFirmware((p) => api.sendGatewayResult("gatewayUpdateProgress", p));
+              api.sendGatewayResult("gatewayUpdate", result);
+            } catch (error) {
+              api.sendGatewayResult("gatewayUpdate", { ok: false, error: String(error && error.message || error) });
+            } finally {
+              manager.firmwareUpdating = false;
+            }
+            break;
+
           case "gatewayDiscover":
             try {
               api.sendGatewayResult("gatewayDiscover", { gateways: await gateway.discover() });

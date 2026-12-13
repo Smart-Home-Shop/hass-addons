@@ -211,6 +211,8 @@ class Gateway {
           reachable: true,
           name: st.name,
           version: st.version,
+          board: st.board,
+          ota: st.ota === true, // firmware 0.3.0+: HTTP updates with the gateway login
           network: st.net ? st.net.active : undefined,
           uptime: st.uptime,
           clients: Array.isArray(st.clients) ? st.clients.filter((c) => c.authenticated).length : undefined,
@@ -239,6 +241,109 @@ class Gateway {
       sock.on('timeout', () => done('timed out'));
       sock.on('error', (e) => done(e.code || e.message));
     });
+  }
+
+  /** The firmware bundled with the add-on (addon/firmware/manifest.json), by board ID. */
+  async firmwareManifest() {
+    try {
+      return JSON.parse(await fs.readFile(__dirname + '/../firmware/manifest.json', 'utf8')).images || {};
+    } catch (error) {
+      return {};
+    }
+  }
+
+  /**
+   * What the add-on can offer the configured gateway.
+   * @returns {Promise<{current?: string, board?: string, available?: string, canUpdate: boolean, reason?: string}>}
+   */
+  async firmwareStatus() {
+    const h = this.health || {};
+    const images = await this.firmwareManifest();
+    const out = { current: h.version, board: h.board, canUpdate: false };
+    if (!h.reachable || h.details === false) return { ...out, reason: 'The gateway has no status page, so its firmware is unknown' };
+    const img = h.board && images[h.board];
+    if (img) out.available = img.version;
+    if (!h.board) return { ...out, reason: 'This firmware is too old to update over the network. Flash it once over USB.' };
+    if (!img) return { ...out, reason: `No firmware is bundled for board "${h.board}"` };
+    if (!h.ota) return { ...out, reason: 'Network updates are not enabled on this gateway' };
+    out.canUpdate = Gateway.compareVersions(img.version, h.version || '0') !== 0;
+    out.newer = Gateway.compareVersions(img.version, h.version || '0') > 0;
+    return out;
+  }
+
+  static compareVersions(a, b) {
+    const pa = String(a).split('.').map((n) => parseInt(n) || 0), pb = String(b).split('.').map((n) => parseInt(n) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0) ? 1 : -1;
+    }
+    return 0;
+  }
+
+  /**
+   * Send the bundled firmware to the gateway and wait for it to come back on
+   * the new version. The gateway checks the login and the MD5, writes the image
+   * to its spare slot, verifies it and only then reboots into it.
+   * @param {(p: {stage: string, percent?: number}) => void} onProgress
+   */
+  async updateFirmware(onProgress = () => {}) {
+    const s = this.getSettings();
+    const status = await this.firmwareStatus();
+    if (!status.canUpdate) throw new Error(status.reason || 'Nothing to update');
+    const img = (await this.firmwareManifest())[status.board];
+    const data = await fs.readFile(__dirname + '/../firmware/' + img.file);
+    if (data.length !== img.size) throw new Error('The bundled firmware file is damaged');
+
+    onProgress({ stage: 'Authorising' });
+    const base = `http://${s.gateway_host}`;
+    const ch = await (await fetch(`${base}/api/ota/challenge`, { signal: AbortSignal.timeout(5000) })).json();
+    const auth = CryptoJS.AES.encrypt(`${s.gateway_user}:${s.gateway_pass}`, CryptoJS.enc.Hex.parse(s.gateway_key), {
+      iv: CryptoJS.enc.Hex.parse(ch.challenge), mode: CryptoJS.mode.CBC, padding: CryptoJS.pad.ZeroPadding,
+    }).toString(CryptoJS.format.Hex);
+
+    // stream the image so progress can be reported
+    await new Promise((resolve, reject) => {
+      const req = require('http').request(`${base}/api/ota`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': data.length, 'X-Auth': auth, 'X-MD5': img.md5 },
+        timeout: 120000,
+      }, (res) => {
+        let body = '';
+        res.on('data', (c) => body += c);
+        res.on('end', () => {
+          let j = {};
+          try { j = JSON.parse(body); } catch (e) { /* not JSON */ }
+          if (res.statusCode === 200) resolve();
+          else reject(new Error(j.error ? `The gateway refused the update: ${j.error}` : `The gateway answered ${res.statusCode}`));
+        });
+      });
+      req.on('timeout', () => req.destroy(new Error('The upload timed out')));
+      req.on('error', reject);
+      const CHUNK = 16384;
+      let sent = 0;
+      const pump = () => {
+        while (sent < data.length) {
+          const part = data.subarray(sent, sent + CHUNK);
+          sent += part.length;
+          onProgress({ stage: 'Uploading', percent: Math.round(sent * 100 / data.length) });
+          if (!req.write(part)) return req.once('drain', pump);
+        }
+        onProgress({ stage: 'Verifying' });
+        req.end();
+      };
+      pump();
+    });
+
+    onProgress({ stage: 'Restarting' });
+    const deadline = Date.now() + 90000;
+    await new Promise((r) => setTimeout(r, 4000));
+    while (Date.now() < deadline) {
+      try {
+        const st = await (await fetch(`${base}/api/status`, { signal: AbortSignal.timeout(3000) })).json();
+        if (st.version === img.version) return { ok: true, version: st.version };
+      } catch (error) { /* still rebooting */ }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    throw new Error('The gateway did not come back on the new firmware within 90 seconds');
   }
 
   getHealth() {

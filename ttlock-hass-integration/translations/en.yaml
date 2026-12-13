@@ -21,7 +21,7 @@ configuration:
     description: Defaults to admin.
   ignore_crc:
     name: Ignore bad checksums
-    description: Accept replies with a bad CRC. Some locks send them even though the data is fine.
+    description: Accept every reply with a bad checksum without checking it. Normally leave this off; the add-on already accepts bad-checksum replies that decrypt correctly.
   debug_communication:
     name: Log lock communication
   debug_mqtt:

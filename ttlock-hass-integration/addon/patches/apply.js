@@ -1,0 +1,161 @@
+'use strict';
+// Build-time fixes for ttlock-sdk-js 0.3.14 (unmaintained upstream).
+// Run after `npm install`. Every replacement must match exactly once, or the
+// build fails: a silent no-op would bring the old behaviour back unnoticed.
+//
+// 1. A reply with a bad checksum is accepted when its content proves it is
+//    genuine: it decrypts (AES-128-CBC, valid padding) with the request's key
+//    and echoes the request's command type. Some locks (e.g. S31, firmware
+//    6.4.11) put a stale checksum on error replies. A corrupted reply passes
+//    both checks with a chance of roughly 1 in 65,000.
+// 2. A reply whose bad checksum fails that check is retried once (not twice:
+//    repeated resends make some locks drop the connection), then rejected.
+//    Upstream's "same bad checksum every time" acceptance is kept only for
+//    old-protocol locks, whose replies can't be checked this way.
+// 3. A lock that answers the sound-setting query with an error is treated as
+//    not supporting it. Remembered in lockData, so it is never asked again.
+
+const fs = require('fs');
+const path = require('path');
+
+const EXPECTED_VERSION = '0.3.14';
+const root = path.dirname(require.resolve('ttlock-sdk-js/package.json', { paths: [path.join(__dirname, '..')] }));
+const version = require(path.join(root, 'package.json')).version;
+if (version !== EXPECTED_VERSION) {
+  console.error(`ttlock-sdk-js patch: expected version ${EXPECTED_VERSION}, found ${version}. Review addon/patches/apply.js.`);
+  process.exit(1);
+}
+
+function patch(rel, edits) {
+  const file = path.join(root, rel);
+  let src = fs.readFileSync(file, 'utf8');
+  for (const [name, from, to] of edits) {
+    const count = src.split(from).length - 1;
+    if (count !== 1) {
+      console.error(`ttlock-sdk-js patch "${name}": expected 1 match in ${rel}, found ${count}`);
+      process.exit(1);
+    }
+    src = src.replace(from, () => to);
+  }
+  fs.writeFileSync(file, src);
+  console.log(`ttlock-sdk-js patched: ${rel} (${edits.map((e) => e[0]).join(', ')})`);
+}
+
+// --- 1 + 2: checksum handling in the command/response loop ------------------
+patch('dist/device/TTBluetoothDevice.js', [
+  ['verify-bad-crc-helper',
+    `const CRLF = "0d0a";`,
+    `const CRLF = "0d0a";
+const crypto_crcfix = require("crypto");
+/**
+ * PATCH(addon): decide whether a reply with a bad checksum is genuine.
+ * True when it decrypts with the request's AES key (CBC, valid PKCS#7 padding)
+ * and its first decrypted byte is the request's command type.
+ */
+function crcfixVerifyReply(response, request) {
+    try {
+        const key = request.aesKey;
+        const data = response.data;
+        if (!Buffer.isBuffer(key) || key.length != 16 || !Buffer.isBuffer(data)) return false;
+        if (data.length == 0 || data.length % 16 != 0) return false;
+        // the lock replies with its own organisation ids, so only the protocol must match
+        if (response.protocol_type != request.protocol_type) return false;
+        const decipher = crypto_crcfix.createDecipheriv("aes-128-cbc", key, key);
+        const plain = Buffer.concat([decipher.update(data), decipher.final()]);
+        return plain.length >= 2 && plain.readUInt8(0) == request.getCommandType();
+    }
+    catch (error) {
+        return false;
+    }
+}
+exports.crcfixVerifyReply = crcfixVerifyReply;
+/** PATCH(addon): can this request's reply be verified? (new-protocol locks with an AES key) */
+function crcfixCanVerify(request) {
+    return Buffer.isBuffer(request.aesKey) && request.aesKey.length == 16
+        && (request.protocol_type >= 5 || request.protocol_type == 0);
+}`],
+  ['strict-when-verifiable',
+    `                        if (!response.isCrcOk() && !ignoreCrc) {
+                            // check if all CRCs match and auto-ignore bad CRC
+                            if (crcs.length > 1) {`,
+    `                        if (!response.isCrcOk() && !ignoreCrc) {
+                            // PATCH(addon): a reply that could be verified and was not is corrupt
+                            if (crcfixCanVerify(command)) {
+                                throw new Error("Malformed response, bad CRC");
+                            }
+                            // check if all CRCs match and auto-ignore bad CRC
+                            if (crcs.length > 1) {`],
+  ['accept-verified-bad-crc',
+    `                            if (typeof response != "undefined") {
+                                crcs.push(response.getCrc());
+                            }`,
+    `                            if (typeof response != "undefined") {
+                                crcs.push(response.getCrc());
+                                // PATCH(addon): accept a bad checksum when the content checks out
+                                if (!response.isCrcOk() && !ignoreCrc && crcfixVerifyReply(response, command)) {
+                                    console.log("Bad checksum on reply, accepted: it decrypts and matches the command sent");
+                                    response.crcok = true;
+                                }
+                            }`],
+  ['retry-once-on-bad-crc',
+    `} while (typeof response == "undefined" || (!response.isCrcOk() && !ignoreCrc && retry <= 2));`,
+    `} while (typeof response == "undefined" || (!response.isCrcOk() && !ignoreCrc && retry <= 1));`],
+]);
+
+// --- 3: locks that refuse the sound-setting query ----------------------------
+patch('dist/device/TTLockApi.js', [
+  ['restore-audio-unsupported',
+    `        if (typeof data.operationLog != "undefined") {
+            this.operationLog = data.operationLog;
+        }`,
+    `        if (typeof data.operationLog != "undefined") {
+            this.operationLog = data.operationLog;
+        }
+        // PATCH(addon): remembered from an earlier connection
+        if (data.audioUnsupported === true) {
+            this.audioUnsupported = true;
+        }`],
+  ['hide-audio-feature',
+    `            return cmd.getFeaturesList();`,
+    `            const features = cmd.getFeaturesList();
+            // PATCH(addon): the lock advertised a sound setting it refuses to report
+            if (this.audioUnsupported && features && typeof features.delete == "function") {
+                features.delete(FeatureValue_1.FeatureValue.AUDIO_MANAGEMENT);
+            }
+            return features;`],
+  ['audio-query-refused',
+    `            if (cmd.getResponse() != CommandResponse_1.CommandResponse.SUCCESS) {
+                throw new Error("Failed to set audio mode");
+            }`,
+    `            if (cmd.getResponse() != CommandResponse_1.CommandResponse.SUCCESS) {
+                if (typeof newValue == "undefined") {
+                    // PATCH(addon): an explicit refusal to report the sound setting
+                    // means the lock doesn't really support it; stop asking.
+                    console.log("Lock does not report its sound setting; treating it as unsupported");
+                    this.audioUnsupported = true;
+                    if (this.featureList && typeof this.featureList.delete == "function") {
+                        this.featureList.delete(FeatureValue_1.FeatureValue.AUDIO_MANAGEMENT);
+                    }
+                    this.lockSound = AudioManage_1.AudioManage.UNKNOWN;
+                    this.emit("dataUpdated", this);
+                    return AudioManage_1.AudioManage.UNKNOWN;
+                }
+                throw new Error("Failed to set audio mode");
+            }`],
+]);
+
+patch('dist/device/TTLock.js', [
+  ['persist-audio-unsupported',
+    `                privateData: privateData,
+                operationLog: this.operationLog
+            };`,
+    `                privateData: privateData,
+                operationLog: this.operationLog
+            };
+            // PATCH(addon)
+            if (this.audioUnsupported) {
+                Reflect.set(data, "audioUnsupported", true);
+            }`],
+]);
+
+console.log('ttlock-sdk-js: all patches applied');

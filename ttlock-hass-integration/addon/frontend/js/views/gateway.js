@@ -1,7 +1,7 @@
 // Gateway setup: find gateways on the network, test the key, save and restart.
 import { html, useEffect, useRef, useState } from '../../vendor/preact-htm.js';
 import { useStore, request, toast } from '../api.js';
-import { Icon, Button, Field, Banner, Badge, Spinner, Signal, duration } from '../ui.js';
+import { Icon, Button, Field, Banner, Badge, Spinner, Signal, duration, confirm } from '../ui.js';
 
 const HEX32 = /^[0-9a-f]{32}$/;
 
@@ -177,6 +177,7 @@ function CurrentStatus({ status }) {
       <span>${h.clients ? 'Add-on connected' : 'Add-on not connected'}</span>
       <a href=${`http://${g.host}/`} target="_blank" rel="noopener">Gateway page ↗</a>
     </div>` : h.reachable === false ? html`<p class="muted small" style="margin:8px 0 0">${h.error ? `(${h.error}) ` : ''}It may be off, or on a different network.</p>` : null}
+    ${h.reachable && h.details !== false ? html`<${Firmware} health=${h} />` : null}
     ${h.nearby && h.nearby.length ? html`<div class="table-wrap" style="margin-top:10px"><table>
       <thead><tr><th>Locks the gateway can hear</th><th>Signal</th><th class="hide-sm">State</th></tr></thead>
       <tbody>${h.nearby.map((l) => html`<tr>
@@ -185,5 +186,58 @@ function CurrentStatus({ status }) {
         <td class="hide-sm">${l.pairable ? html`<${Badge} tone="warn">Ready to pair<//>` : html`<span class="muted">Paired</span>`}</td>
       </tr>`)}</tbody>
     </table></div>` : null}
+  </div>`;
+}
+
+// Firmware row: offers the firmware bundled with the add-on when it differs
+// from what the gateway runs, and shows progress while it is sent.
+function Firmware({ health }) {
+  const [fw, setFw] = useState(null);
+  const [progress, setProgress] = useState(null); // {stage, percent}
+  const [result, setResult] = useState(null);     // {ok, version} | {ok:false, error}
+
+  useEffect(() => {
+    if (progress) return;
+    request('gatewayFirmware', undefined, { timeout: 10000 }).then(setFw).catch(() => setFw(null));
+  }, [health.version, health.board, progress]);
+
+  const update = async () => {
+    const ok = await confirm({
+      title: `Update the gateway to firmware ${fw.available}?`,
+      text: 'The gateway installs the new firmware alongside the current one and restarts into it. Locks are unreachable for about a minute. If the upload fails, it keeps running the current firmware.',
+      confirmText: 'Update',
+    });
+    if (!ok) return;
+    setResult(null);
+    setProgress({ stage: 'Starting' });
+    try {
+      const r = await request('gatewayUpdate', undefined, {
+        events: ['gatewayUpdateProgress'], onEvent: (_t, d) => setProgress(d), timeout: 240000,
+      });
+      setResult(r);
+      if (r.ok) toast(`Gateway updated to firmware ${r.version}`, 'ok');
+    } catch (e) {
+      setResult({ ok: false, error: e.message });
+    }
+    setProgress(null);
+  };
+
+  if (progress) {
+    const pct = progress.percent;
+    return html`<div style="margin-top:12px">
+      <div class="row"><${Spinner} /><b class="spacer">${progress.stage}${pct != null && progress.stage === 'Uploading' ? ` ${pct}%` : '…'}</b></div>
+      <div class="bar" style="margin-top:8px"><i style=${{ width: (progress.stage === 'Uploading' ? pct : progress.stage === 'Authorising' || progress.stage === 'Starting' ? 2 : 100) + '%' }}></i></div>
+      <p class="muted small" style="margin:6px 0 0">Keep this page open. The gateway restarts at the end.</p>
+    </div>`;
+  }
+  return html`<div style="margin-top:12px">
+    ${result && !result.ok ? html`<${Banner} tone="bad" title="Update failed">${result.error} The gateway is still on its previous firmware.<//>` : null}
+    ${fw && fw.canUpdate ? html`<div class="row">
+        <${Icon} name="refresh" />
+        <span class="spacer">${fw.newer ? 'New firmware available' : 'Different firmware bundled'}: <b>${fw.available}</b> <span class="muted">(running ${fw.current})</span></span>
+        <${Button} small kind=${fw.newer ? 'primary' : ''} onClick=${update}>${fw.newer ? 'Update' : 'Install'}<//>
+      </div>`
+      : fw && fw.reason ? html`<p class="muted small" style="margin:0">${fw.reason}</p>`
+      : fw && fw.current ? html`<p class="muted small" style="margin:0">Firmware ${fw.current} is up to date.</p>` : null}
   </div>`;
 }

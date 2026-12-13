@@ -1,0 +1,11 @@
+{
+  "images": {
+    "esp-eth-v2": {
+      "version": "0.3.0",
+      "file": "esp-eth-v2.bin",
+      "size": 1478480,
+      "md5": "ecbee107f9369ef7fd97eccfcd2fe9e9",
+      "sha256": "38a1db808584c58c951a707fb9886cf35c3efcbbe57e86908c8b9fc877b6f557"
+    }
+  }
+}

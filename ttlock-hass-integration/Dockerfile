@@ -15,6 +15,10 @@ RUN rm -rf /app/node_modules
 
 RUN cd /app && npm i
 
+# Fixes for the unmaintained ttlock-sdk-js (checksum handling, sound query);
+# fails the build if the library no longer matches what the patch expects.
+RUN cd /app && node patches/apply.js
+
 # here we should just copy the /app contents to a run image with nodejs and other requirements only
 
 ENTRYPOINT ["/app/start.sh"]
