@@ -101,7 +101,45 @@ class Store {
     this.saveData();
   }
 
+  /**
+   * The lock's activity history as read so far, kept on disk so it is never
+   * fetched twice: {records: {recordNumber: entry}, next: sequence to continue
+   * from (null = not started), complete: bool}.
+   */
+  getHistory(address) {
+    this.history = this.history || {};
+    if (!this.history[address]) this.history[address] = { records: {}, next: null, complete: false };
+    return this.history[address];
+  }
+
+  addHistory(address, entries) {
+    const h = this.getHistory(address);
+    for (const e of entries) if (e && typeof e.recordNumber == "number") h.records[e.recordNumber] = e;
+    // keep the newest 3000
+    const keys = Object.keys(h.records).map(Number).sort((a, b) => a - b);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 3000))) delete h.records[k];
+  }
+
+  /** Forget a lock's history (e.g. when it is unpaired). */
+  clearHistory(address) {
+    if (this.history) delete this.history[address];
+    this.saveHistory();
+  }
+
+  async saveHistory() {
+    try {
+      await fs.writeFile(this.settingsPath + "/history.json", Buffer.from(JSON.stringify(this.history || {})));
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
   async loadData() {
+    try {
+      this.history = JSON.parse((await fs.readFile(this.settingsPath + "/history.json")).toString());
+    } catch (error) {
+      this.history = {}; // first run
+    }
     try {
       await fs.access(this.settingsPath + "/lockData.json");
       const lockDataTxt = (await fs.readFile(this.settingsPath + "/lockData.json")).toString();

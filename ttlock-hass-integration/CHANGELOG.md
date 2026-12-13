@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.2] - 2026-12-13
+- Activity log: the history is now read in order and saved, so it's only fetched once. Before, opening Activity
+  made the add-on ask the lock for every record number it hadn't seen, three times each; on a lock with a long
+  history that took many minutes and held up every other command, including unlock
+- Reading older history stops as soon as another command is waiting, and continues next time ("Read more")
+- Unpairing a lock also removes its saved history
+
 ## [0.7.1] - 2026-12-13
 - Lock and Unlock buttons show as busy while a command runs, including one sent from Home Assistant
 - The lock page no longer shows the same activity twice

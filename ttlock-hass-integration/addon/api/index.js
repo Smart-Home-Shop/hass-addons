@@ -318,11 +318,11 @@ module.exports = async (server) => {
 
           case "operations":
             if (msg.data && msg.data.address) {
-              const operations = await manager.getOperationLog(msg.data.address);
-              if (!operations) {
-                api.sendError("Failed getting operation log", msg);
+              const log = await manager.getOperationLog(msg.data.address, !!msg.data.reload);
+              if (!log) {
+                api.sendError("Couldn't read the activity log from the lock", msg);
               } else {
-                api.sendOperationLog(msg.data.address, operations);
+                api.sendOperationLog(msg.data.address, log.operations, log.complete);
               }
             }
             break;

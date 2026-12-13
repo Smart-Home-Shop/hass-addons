@@ -130,6 +130,7 @@ export function OperationsView({ lock }) {
   const [loading, setLoading] = useState(true);   // true so the first frame shows the loading state
   const [error, setError] = useState('');
   const [loadedAt, setLoadedAt] = useState(0);
+  const [complete, setComplete] = useState(true);
   const [filter, setFilter] = useState('all');
   const [, setTick] = useState(0);
   const seq = useRef(0);
@@ -143,6 +144,7 @@ export function OperationsView({ lock }) {
       if (my !== seq.current) return;
       if (!reply || !Array.isArray(reply.operations)) throw new Error("The lock didn't return its activity log.");
       setOps(reply.operations);
+      setComplete(reply.complete !== false);
       setLoadedAt(Date.now());
     } catch (e) {
       if (my === seq.current) setError(e.message);
@@ -239,6 +241,10 @@ export function OperationsView({ lock }) {
 
     ${error ? html`<${Banner} tone="bad" title="Couldn't refresh the activity log"
       action=${html`<${Button} small onClick=${load}>Retry<//>`}>${error}<//>` : null}
+    ${!loading && ops && !complete ? html`<${Banner} tone="info" title="Older history is still being read"
+      action=${html`<${Button} small onClick=${load}>Read more<//>`}>
+      <div class="small">The lock sends its history slowly, so it's read in parts and saved. Recent events are all shown.</div>
+    <//>` : null}
     ${loading ? html`<div style="margin-bottom:12px"><${ActivityPanel} activity=${activity} idleText="Sending the request…" /></div>`
       : activity ? html`<div style="margin-bottom:12px"><${ActivityPanel} compact activity=${activity} /></div>` : null}
 

@@ -706,46 +706,79 @@ class Manager extends EventEmitter {
 
   async _getOperationLog(address, reload) {
     const lock = this.pairedLocks.get(address);
-    if (typeof reload == "undefined") {
-      reload = false;
-    }
-    if (typeof lock != "undefined") {
-      if (!(await this._connectLock(lock))) {
-        return false;
+    if (typeof lock == "undefined") return false;
+    if (!(await this._connectLock(lock))) return false;
+    try {
+      if (reload) {
+        const h = store.getHistory(address);
+        h.next = null;
+        h.complete = false;
       }
-      try {
-        let operations = JSON.parse(JSON.stringify(await lock.getOperationLog(true, reload)));
-        let validOperations = [];
-        // console.log(operations);
-        for (let operation of operations) {
-          if (operation) {
-            operation.recordTypeName = LogOperateNames[operation.recordType];
-            if (LogOperateCategory.LOCK.includes(operation.recordType)) {
-              operation.recordTypeCategory = "LOCK";
-            } else if (LogOperateCategory.UNLOCK.includes(operation.recordType)) {
-              operation.recordTypeCategory = "UNLOCK";
-            } else if (LogOperateCategory.FAILED.includes(operation.recordType)) {
-              operation.recordTypeCategory = "FAILED";
-            } else {
-              operation.recordTypeCategory = "OTHER";
-            }
-            if (typeof operation.password != "undefined") {
-              if (LogOperateCategory.IC.includes(operation.recordType)) {
-                operation.passwordName = store.getCardAlias(operation.password);
-              } else if (LogOperateCategory.FR.includes(operation.recordType)) {
-                operation.passwordName = store.getFingerAlias(operation.password);
-              }
-            }
-            validOperations.push(operation);
-          }
-        }
-        return validOperations;
-      } catch (error) {
-        console.error(error);
-      }
-    } else {
+      // new events first (also updates the locked state), then older history
+      await this._processOperationLog(lock);
+      await this._readHistory(lock);
+      await this._releaseLock(lock);
+      const h = store.getHistory(address);
+      const records = Object.values(h.records).sort((a, b) => a.recordNumber - b.recordNumber);
+      return { operations: records.map((op) => this._describeOperation({ ...op })), complete: h.complete };
+    } catch (error) {
+      console.error(error);
       return false;
     }
+  }
+
+  /** Other operations are queued behind the current one on this lock. */
+  _othersWaiting(address) {
+    return (this.lockQueueDepth.get(address) || 0) > 1;
+  }
+
+  /**
+   * Read the lock's older history in order, following the lock's own "next
+   * record" pointer, and save it as it goes. (The SDK's own full read asks for
+   * every record number it hasn't seen, three times each; most don't exist on
+   * the lock, so it took many minutes and blocked every other command.)
+   * Stops after a time budget, or as soon as another command is waiting, and
+   * carries on from where it stopped next time.
+   */
+  async _readHistory(lock, budgetMs = 45000) {
+    const address = lock.getAddress();
+    const h = store.getHistory(address);
+    if (h.complete) return;
+    const a = this.activity.get(address);
+    if (a) a.pageLabel = "Reading older history";
+    const deadline = Date.now() + budgetMs;
+    let sequence = h.next === null ? 0 : h.next;
+    let failures = 0;
+    try {
+      while (Date.now() < deadline && !this._othersWaiting(address)) {
+        let response;
+        try {
+          response = await lock.getOperationLogCommand(sequence);
+        } catch (error) {
+          // some records can't be read; skip one after a second failure
+          if (++failures < 2) continue;
+          console.log("History: skipping unreadable record", sequence);
+          failures = 0;
+          sequence++;
+          h.next = sequence;
+          continue;
+        }
+        failures = 0;
+        store.addHistory(address, (response.data || []).filter(Boolean));
+        const next = response.sequence;
+        if (!(next > 0) || next === 0xffff || next <= sequence) { // no more records
+          h.complete = true;
+          h.next = null;
+          break;
+        }
+        sequence = next;
+        h.next = sequence;
+      }
+    } finally {
+      if (a) delete a.pageLabel;
+      await store.saveHistory();
+    }
+    console.log(`History for ${address}: ${Object.keys(h.records).length} records, ${h.complete ? "complete" : "more to read"}`);
   }
 
   resetLock(address) {
@@ -763,6 +796,7 @@ class Manager extends EventEmitter {
         if (res) {
           lock.removeAllListeners();
           this.pairedLocks.delete(address);
+          store.clearHistory(address);
           this.emit("lockListChanged");
         }
         return res;
@@ -771,6 +805,27 @@ class Manager extends EventEmitter {
       }
     }
     return false;
+  }
+
+  _describeOperation(operation) {
+    operation.recordTypeName = LogOperateNames[operation.recordType];
+    if (LogOperateCategory.LOCK.includes(operation.recordType)) {
+      operation.recordTypeCategory = "LOCK";
+    } else if (LogOperateCategory.UNLOCK.includes(operation.recordType)) {
+      operation.recordTypeCategory = "UNLOCK";
+    } else if (LogOperateCategory.FAILED.includes(operation.recordType)) {
+      operation.recordTypeCategory = "FAILED";
+    } else {
+      operation.recordTypeCategory = "OTHER";
+    }
+    if (typeof operation.password != "undefined") {
+      if (LogOperateCategory.IC.includes(operation.recordType)) {
+        operation.passwordName = store.getCardAlias(operation.password);
+      } else if (LogOperateCategory.FR.includes(operation.recordType)) {
+        operation.passwordName = store.getFingerAlias(operation.password);
+      }
+    }
+    return operation;
   }
 
   /**
@@ -966,11 +1021,11 @@ class Manager extends EventEmitter {
       lock[name] = async (...args) => {
         const a = this.activity.get(address);
         if (a && a.countFor !== name) { a.countFor = name; a.count = 0; }
-        if (a) this._step(address, `${text}: ${a.count} read`);
+        if (a) this._step(address, `${a.pageLabel || text}: ${a.count} read`);
         const res = await orig.apply(lock, args);
         if (a) {
           a.count += res && Array.isArray(res.data) ? res.data.filter(Boolean).length : 0;
-          this._step(address, `${text}: ${a.count} read`);
+          this._step(address, `${a.pageLabel || text}: ${a.count} read`);
         }
         return res;
       };
@@ -1070,6 +1125,10 @@ class Manager extends EventEmitter {
   async _processOperationLog(lock) {
     this._step(lock.getAddress(), "Reading new events");
     let operations = await lock.getOperationLog();
+    if (operations.length) {
+      store.addHistory(lock.getAddress(), JSON.parse(JSON.stringify(operations)));
+      store.saveHistory();
+    }
     let lastStatus = LockedStatus.UNKNOWN;
     for (let op of operations) {
       if (LogOperateCategory.UNLOCK.includes(op.recordType)) {

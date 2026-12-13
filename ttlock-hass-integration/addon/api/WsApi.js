@@ -161,12 +161,13 @@ class WsApi {
     this.ws.send(message.toJSON());
   }
 
-  async sendOperationLog(address, operations) {
+  async sendOperationLog(address, operations, complete = true) {
     const message = new Message();
     message.setType("operations");
     message.setData({
       address: address,
-      operations: operations
+      operations: operations,
+      complete: complete, // false: older history is still being read, ask again to continue
     });
     this.ws.send(message.toJSON());
   }
