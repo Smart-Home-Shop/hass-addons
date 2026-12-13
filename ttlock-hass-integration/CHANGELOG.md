@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.0] - 2026-12-13
+- Live progress for everything that talks to a lock: the operation, its current step (connecting, logging in,
+  reading PIN codes: 12 read, pairing: creating the admin key, ...), a running timer, how many operations are
+  waiting, and advice when a step runs long. Shown on the lock cards, the lock page, Access, Activity and pairing
+- Hide locks that aren't yours (e.g. a neighbour's) with "Not mine – hide"; hidden locks can be shown again
+
 ## [0.6.4] - 2026-12-13
 - Gateway firmware updates: a stalled upload is detected within 30 s and retried once automatically (the
   gateway keeps its current firmware until a complete, verified image has arrived)

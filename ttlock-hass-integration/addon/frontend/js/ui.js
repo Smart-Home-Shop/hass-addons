@@ -193,3 +193,68 @@ export function duration(secs) {
   const d = Math.floor(secs / 86400), h = Math.floor((secs % 86400) / 3600), m = Math.floor((secs % 3600) / 60);
   return (d ? d + 'd ' : '') + (d || h ? h + 'h ' : '') + m + 'm';
 }
+
+// ------------------------------------------------------------------ live activity
+/** Re-render every second while mounted (for running timers). */
+export function useTick(active = true) {
+  const [, setN] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => setN((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [active]);
+}
+
+const secs = (t) => Math.max(0, Math.round((Date.now() - t) / 1000));
+
+/**
+ * What the add-on is doing with a lock right now, from the server's live
+ * activity feed: the operation, its current step, how long it has run and
+ * how many operations are waiting behind it.
+ *   compact: one line, for lock cards
+ *   otherwise: a card with a progress bar and advice when it runs long
+ * @param {{activity: object|null, compact?: boolean, idleText?: string, slowAfter?: number}} p
+ */
+export function ActivityPanel({ activity, compact, idleText = 'Waiting for the add-on…', slowAfter = 25 }) {
+  useTick(!!activity);
+  if (!activity) {
+    return compact ? null : html`<div class="card activity">
+      <div class="row"><${Spinner} /><b>${idleText}</b></div>
+    </div>`;
+  }
+  const total = secs(activity.startedAt);
+  const stepSecs = activity.stepAt ? secs(activity.stepAt) : null;
+  const waiting = activity.queued ? `${activity.queued} more waiting` : null;
+  const connecting = /^Connecting/.test(activity.step || '');
+
+  if (compact) {
+    return html`<div class="activity-line small">
+      <${Spinner} />
+      <span><b>${activity.label}</b>${activity.step ? html` · ${activity.step}` : null}</span>
+      <span class="spacer"></span>
+      <span class="muted mono">${total}s${waiting ? ` · ${waiting}` : ''}</span>
+    </div>`;
+  }
+
+  let advice = null;
+  if (connecting && stepSecs >= 8) advice = 'Still connecting. Touch the keypad to wake the lock; if this keeps happening, move the gateway closer.';
+  else if (activity.label === 'Waiting') advice = 'Another operation on this lock is finishing first.';
+  else if (total >= slowAfter) advice = 'Locks send their data slowly over Bluetooth; long lists can take a minute or more.';
+
+  return html`<div class="card activity">
+    <div class="row">
+      <${Icon} name="bluetooth" />
+      <b>${activity.label}</b>
+      <span class="spacer"></span>
+      <span class="muted mono small" title="Time so far">${total}s</span>
+    </div>
+    <div class="bar indeterminate" style="margin-top:12px"><i></i></div>
+    <div class="row small" style="margin-top:8px">
+      <span>${activity.step || 'Starting…'}</span>
+      <span class="spacer"></span>
+      ${stepSecs != null && stepSecs >= 3 ? html`<span class="muted mono">${stepSecs}s on this step</span>` : null}
+    </div>
+    ${waiting ? html`<div class="muted small" style="margin-top:4px">${waiting} on this lock.</div>` : null}
+    ${advice ? html`<div class="muted small" style="margin-top:6px">${advice}</div>` : null}
+  </div>`;
+}

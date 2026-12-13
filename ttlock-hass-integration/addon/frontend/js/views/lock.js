@@ -1,7 +1,7 @@
 // Lock pages: a header with the lock's state, tabs, and the selected tab's view.
 import { html } from '../../vendor/preact-htm.js';
-import { useStore } from '../api.js';
-import { Icon, Battery, Signal, Badge, Button } from '../ui.js';
+import { useStore, useActivity } from '../api.js';
+import { Icon, Battery, Signal, Badge, Button, ActivityPanel } from '../ui.js';
 import { CredentialsView } from './credentials.js';
 import { LockSettingsView } from './lock-settings.js';
 import { OperationsView } from './operations.js';
@@ -14,6 +14,7 @@ const TABS = [
 
 export function LockPage({ address, tab }) {
   const lock = useStore((s) => s.status && s.status.locks.find((l) => l.address === address));
+  const activity = useActivity(address);
   if (!lock || !lock.paired) {
     return html`<div class="page"><div class="card empty">
       <div class="art"><${Icon} name="search" size=${30} /></div>
@@ -35,6 +36,7 @@ export function LockPage({ address, tab }) {
         </div>
       </div>
     </div>
+    <${ActivityPanel} compact activity=${activity} />
     <nav class="tabs">
       ${TABS.map((t) => html`<a href=${`#/lock/${encodeURIComponent(address)}/${t.id}`} class=${t.id === (tab || 'credentials') ? 'on' : ''}>${t.label}</a>`)}
     </nav>

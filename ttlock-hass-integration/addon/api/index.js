@@ -31,6 +31,7 @@ module.exports = async (server) => {
   manager.on("scanStart", sendStatusUpdate);
   manager.on("scanStop", sendStatusUpdate);
   manager.on("gatewayHealth", sendStatusUpdate);
+  manager.on("lockActivity", (address, activity) => WsApi.sendLockActivity(wss, address, activity));
 
   wss.on('connection', (ws) => {
 
@@ -74,6 +75,21 @@ module.exports = async (server) => {
               api.sendGatewayResult("gatewayTest", await gateway.test(msg.data || {}));
             } catch (error) {
               api.sendGatewayResult("gatewayTest", { ok: false, error: String(error && error.message || error) });
+            }
+            break;
+
+          case "hideLock": // not ours (e.g. a neighbour's): stop listing it
+            if (msg.data && msg.data.address) {
+              const f = manager.getForeignVisible().get(msg.data.address);
+              store.hideLock(msg.data.address, msg.data.name || (f && f.name) || "");
+              sendStatusUpdate();
+            }
+            break;
+
+          case "unhideLock":
+            if (msg.data && msg.data.address) {
+              store.unhideLock(msg.data.address);
+              sendStatusUpdate();
             }
             break;
 

@@ -1,14 +1,14 @@
 // Home: gateway health, paired locks, locks ready to pair, and locks that are
 // still paired to another account (usually the TTLock app).
 import { html, useState } from '../../vendor/preact-htm.js';
-import { useStore, request, send, toast } from '../api.js';
-import { Icon, Button, Badge, Banner, Battery, Signal, timeAgo, duration } from '../ui.js';
+import { useStore, request, send, toast, useActivity } from '../api.js';
+import { Icon, Button, Badge, Banner, Battery, Signal, timeAgo, duration, ActivityPanel } from '../ui.js';
 
 const WEAK_RSSI = -85;
 
 export function HomeView() {
   const status = useStore((s) => s.status);
-  const { locks, foreign = [], scan, startup, gateway } = status;
+  const { locks, foreign = [], hidden = [], scan, startup, gateway } = status;
   const paired = locks.filter((l) => l.paired);
   const pairable = locks.filter((l) => !l.paired);
   const nearby = (gateway.health && gateway.health.nearby) || [];
@@ -43,6 +43,8 @@ export function HomeView() {
     ${foreign.length ? html`
       <div class="section-title">Paired to another account <span class="count">${foreign.length}</span></div>
       <div class="grid">${foreign.map((l) => html`<${ForeignLock} key=${l.address} lock=${{ ...l, name: l.name || heard(l.address).name }} rssi=${heard(l.address).rssi ?? l.rssi} />`)}</div>` : null}
+
+    ${hidden.length ? html`<${HiddenLocks} hidden=${hidden} />` : null}
 
     <p class="muted small center" style="margin-top:32px">TTLock add-on ${status.version || ''}</p>
   </div>`;
@@ -108,6 +110,7 @@ function lockState(lock) {
 
 function PairedLock({ lock, busyAll }) {
   const [busy, setBusy] = useState(false);
+  const activity = useActivity(lock.address);
   const st = lockState(lock);
   const act = async (action) => {
     setBusy(true);
@@ -140,6 +143,7 @@ function PairedLock({ lock, busyAll }) {
       ${lock.locked === -1 || lock.locked === undefined ? html`<div class="row" style="margin-top:8px">
         <${Button} small icon="unlock" disabled=${busy || busyAll} onClick=${() => act('unlock')}>Unlock<//></div>` : null}
     </div>
+    <${ActivityPanel} compact activity=${activity} />
     <div class="card-actions">
       <a class="btn small" href=${base + '/credentials'}><${Icon} name="key" size=${16} />Access</a>
       <a class="btn small" href=${base + '/log'}><${Icon} name="history" size=${16} />Activity</a>
@@ -151,6 +155,7 @@ function PairedLock({ lock, busyAll }) {
 
 function PairableLock({ lock, busyAll }) {
   const [busy, setBusy] = useState(false);
+  const activity = useActivity(lock.address);
   const pair = async () => {
     setBusy(true);
     try {
@@ -175,7 +180,8 @@ function PairableLock({ lock, busyAll }) {
       </div>
     </div>
     ${weak ? html`<p class="small" style="color:var(--warn);margin:12px 0 0">Weak signal: pairing may fail. Move the gateway closer first.</p>` : null}
-    <p class="muted small" style="margin:10px 0 0">Touch the keypad to keep the lock awake while pairing. It takes about 20 seconds.</p>
+    ${busy ? html`<div style="margin-top:12px"><${ActivityPanel} activity=${activity} idleText="Starting…" slowAfter=${40} /></div>`
+      : html`<p class="muted small" style="margin:10px 0 0">Touch the keypad to keep the lock awake while pairing. It takes about 20 seconds.</p>`}
     <div class="card-actions">
       <span class="spacer"></span>
       <${Button} kind="primary" icon="link" busy=${busy} disabled=${busyAll} onClick=${pair}>${busy ? 'Pairing…' : 'Pair'}<//>
@@ -196,8 +202,30 @@ function ForeignLock({ lock, rssi }) {
       </div>
     </div>
     <p class="muted small" style="margin:12px 0 0">
-      This lock belongs to another account, usually the TTLock app. To use it here, delete it in the app (or factory-reset it),
+      This lock belongs to another account, usually the TTLock app. If it's yours, delete it in the app (or factory-reset it),
       wake it, and scan again. ${lock.lastSeen ? html`<span>Seen ${timeAgo(lock.lastSeen)}.</span>` : null}
     </p>
+    <div class="card-actions">
+      <span class="spacer"></span>
+      <${Button} small kind="ghost" onClick=${() => {
+        try { send('hideLock', { address: lock.address, name: lock.name }); toast(`${lock.name || lock.address} hidden`, 'ok'); }
+        catch (e) { toast(e.message, 'bad'); }
+      }}>Not mine – hide<//>
+    </div>
+  </div>`;
+}
+
+// Locks the user said aren't theirs (a neighbour's, say), with a way back.
+function HiddenLocks({ hidden }) {
+  const [open, setOpen] = useState(false);
+  return html`<div style="margin-top:20px">
+    <button class="btn ghost small" onClick=${() => setOpen(!open)}>
+      ${hidden.length} ${hidden.length === 1 ? 'lock' : 'locks'} hidden (not yours) · ${open ? 'Hide list' : 'Show'}
+    </button>
+    ${open ? html`<div class="card" style="margin-top:8px;padding:8px 12px">${hidden.map((l) => html`
+      <div class="row" style="padding:6px 0">
+        <span class="spacer">${l.name || 'Unnamed lock'} <span class="muted mono small">${l.address}</span></span>
+        <${Button} small onClick=${() => { try { send('unhideLock', { address: l.address }); } catch (e) { toast(e.message, 'bad'); } }}>Show again<//>
+      </div>`)}</div>` : null}
   </div>`;
 }

@@ -21,6 +21,26 @@ class Store {
     return this.settingsPath;
   }
 
+  /** Locks hidden from the list because they belong to someone else (e.g. a neighbour's). */
+  hideLock(address, name) {
+    this.aliasData.hidden = this.aliasData.hidden || {};
+    this.aliasData.hidden[address] = name || "";
+    this.saveData();
+  }
+
+  unhideLock(address) {
+    if (this.aliasData.hidden) delete this.aliasData.hidden[address];
+    this.saveData();
+  }
+
+  isHidden(address) {
+    return !!(this.aliasData.hidden && address in this.aliasData.hidden);
+  }
+
+  getHidden() {
+    return this.aliasData.hidden || {};
+  }
+
   setLockData(newData) {
     this.lockData = newData;
     this.saveData();

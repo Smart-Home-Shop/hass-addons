@@ -4,9 +4,9 @@
 // (10–60 s to read everything) and handles one operation at a time, so the whole
 // page is locked while anything runs.
 import { html, useState, useEffect, useRef } from '../../vendor/preact-htm.js';
-import { request, toast } from '../api.js';
+import { request, toast, useActivity } from '../api.js';
 import {
-  Icon, Button, IconButton, Dialog, Field, Switch, Banner, Badge, Spinner, confirm,
+  Icon, Button, IconButton, Dialog, Field, Switch, Banner, Badge, Spinner, confirm, ActivityPanel,
   PERMANENT_START, PERMANENT_END, isPermanent, ttToInput, inputToTT, validity,
 } from '../ui.js';
 
@@ -36,6 +36,7 @@ function dateToTT(d) {
 }
 
 export function CredentialsView({ lock }) {
+  const activity = useActivity(lock.address);
   const address = lock.address;
   const supports = { pin: !!lock.hasPasscode, card: !!lock.hasCard, finger: !!lock.hasFinger };
   const anySupported = supports.pin || supports.card || supports.finger;
@@ -138,11 +139,7 @@ export function CredentialsView({ lock }) {
       <div class="small">${loadError}</div>
     <//>` : null}
 
-    ${loading ? html`<div class="card">
-      <div class="row"><${Icon} name="bluetooth" /><b>Reading from the lock…</b></div>
-      <div class="bar indeterminate" style="margin-top:12px"><i></i></div>
-      <div class="muted small" style="margin-top:8px">This usually takes 10 to 60 seconds. Keep the lock within Bluetooth range.</div>
-    </div>` : null}
+    ${loading || (busy !== null && activity) ? html`<${ActivityPanel} activity=${activity} idleText="Sending the request…" />` : null}
 
     ${!firstLoad && data ? html`
       ${supports.pin ? html`<${PinSection} items=${data.passcodes} disabled=${locked} busy=${busy}

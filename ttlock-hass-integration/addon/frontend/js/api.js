@@ -12,7 +12,23 @@ export const state = {
   connected: false,      // websocket to the add-on is open
   status: null,          // last "status" payload (see WsApi.getStatusData)
   toasts: [],            // [{id, kind: 'bad'|'ok'|'info', text}]
+  activity: {},          // address -> what that lock is doing now, see useActivity()
 };
+
+// The server sends ages; turn them into local start times so timers can tick.
+function stampActivity(map) {
+  const now = Date.now();
+  const out = {};
+  for (const [k, a] of Object.entries(map)) {
+    out[k] = { ...a, startedAt: now - (a.ageMs || 0), stepAt: a.stepAgeMs == null ? null : now - a.stepAgeMs };
+  }
+  return out;
+}
+
+/** What a lock is doing right now ({label, step, startedAt, stepAt, queued}), or null. */
+export function useActivity(address) {
+  return useStore((s) => (s.activity || {})[address] || null);
+}
 
 export function setState(patch) {
   Object.assign(state, typeof patch === 'function' ? patch(state) : patch);
@@ -81,7 +97,12 @@ function handle(m) {
     try { m.data.originalMessage = JSON.parse(m.data.originalMessage); } catch (e) { m.data.originalMessage = undefined; }
   }
   if (m.type === 'status' && m.data) {
-    setState({ status: m.data });
+    setState({ status: m.data, activity: stampActivity(m.data.activity || {}) });
+  } else if (m.type === 'lockActivity' && m.data) {
+    const activity = { ...state.activity };
+    if (m.data.activity) activity[m.data.address] = stampActivity({ x: m.data.activity }).x;
+    else delete activity[m.data.address];
+    setState({ activity });
   } else if (m.type === 'lockStatus' && m.data && state.status) {
     const locks = state.status.locks.filter((l) => l.address !== m.data.address);
     locks.push(m.data);

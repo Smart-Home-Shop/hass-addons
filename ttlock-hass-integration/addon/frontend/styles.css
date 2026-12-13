@@ -204,3 +204,8 @@ dialog::backdrop { background: rgba(10, 12, 16, .45); }
   th, td { padding: 8px; }
   .hide-sm { display: none; }
 }
+
+/* live activity */
+.activity-line { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 8px 10px;
+  border-radius: 8px; background: color-mix(in srgb, var(--primary) 10%, transparent); }
+.activity-line .spinner { width: 14px; height: 14px; }

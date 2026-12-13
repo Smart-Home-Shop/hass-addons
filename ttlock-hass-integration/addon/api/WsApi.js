@@ -31,6 +31,16 @@ class WsApi {
     }
   }
 
+  /** What one lock is doing now (null when idle). */
+  static sendLockActivity(wss, address, activity) {
+    const message = new Message();
+    message.setType("lockActivity");
+    message.setData({ address, activity });
+    for (let ws of wss.clients) {
+      ws.send(message.toJSON());
+    }
+  }
+
   /**
    * @param {WebSocket.Server} wss
    * @param {import('ttlock-sdk-js').TTLock} lock 
@@ -172,7 +182,9 @@ class WsApi {
       startup: manager.getStartupStatus(),
       scan: manager.getIsScanning() ? 1 : 0,
       locks: await WsApi.getLocks(),
-      foreign: [...manager.getForeignVisible().values()],
+      foreign: [...manager.getForeignVisible().values()].filter((l) => !store.isHidden(l.address)),
+      hidden: Object.entries(store.getHidden()).map(([address, name]) => ({ address, name })),
+      activity: manager.getAllActivity(),
       gateway: {
         mode: gw.gateway,
         host: gw.gateway_host,

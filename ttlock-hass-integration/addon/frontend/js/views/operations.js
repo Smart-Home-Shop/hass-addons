@@ -1,7 +1,7 @@
 // Activity tab: the lock's own operation log, read over Bluetooth.
 import { html, useState, useEffect, useRef, useMemo } from '../../vendor/preact-htm.js';
-import { request } from '../api.js';
-import { Icon, Button, Banner, Battery, Spinner, timeAgo } from '../ui.js';
+import { request, useActivity } from '../api.js';
+import { Icon, Button, Banner, Battery, Spinner, timeAgo, ActivityPanel } from '../ui.js';
 
 // Readable text per recordType (ttlock-sdk-js LogOperate). `who` says what the
 // `password` field holds; `alert` marks events worth a red icon.
@@ -124,6 +124,7 @@ function describe(op) {
 }
 
 export function OperationsView({ lock }) {
+  const activity = useActivity(lock.address);
   const { address } = lock;
   const [ops, setOps] = useState(null);       // null until the first read succeeds
   const [loading, setLoading] = useState(true);   // true so the first frame shows the loading state
@@ -238,7 +239,7 @@ export function OperationsView({ lock }) {
 
     ${error ? html`<${Banner} tone="bad" title="Couldn't refresh the activity log"
       action=${html`<${Button} small onClick=${load}>Retry<//>`}>${error}<//>` : null}
-    ${loading ? html`<div class="bar indeterminate" style="margin-bottom:12px"><i></i></div>` : null}
+    ${loading ? html`<div style="margin-bottom:12px"><${ActivityPanel} activity=${activity} idleText="Sending the request…" /></div>` : null}
 
     ${rows.length === 0
       ? html`<div class="card empty">
