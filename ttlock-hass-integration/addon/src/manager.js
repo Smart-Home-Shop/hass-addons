@@ -790,7 +790,10 @@ class Manager extends EventEmitter {
       // check if lock is known
       if (!this.pairedLocks.has(lock.getAddress())) {
         this._bindLockEvents(lock);
-        // add it to the list of known locks and connect it
+        // List it straight away: it is ours whatever happens to the first
+        // connect. (Before, it was listed only once a connect succeeded, so a
+        // lock found during a scan, or asleep at startup, never showed up.)
+        this.pairedLocks.set(lock.getAddress(), lock);
         console.log("Discovered paired lock:", lock.getAddress());
         if (this.client.isMonitoring()) {
           await this._queue(lock.getAddress(), async () => {

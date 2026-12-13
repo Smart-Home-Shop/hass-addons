@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.3] - 2026-12-13
+- Fix paired locks missing from the list when they were found during a scan, or when the first connect
+  after startup failed (e.g. the lock was asleep)
+- Bundles gateway firmware 0.3.2: the gateway registers on the network as "ttlock-gw-xxxx" instead of
+  the default "esp32-xxxxxx"
+
 ## [0.6.2] - 2026-12-13
 - Bundles gateway firmware 0.3.1 (first release delivered by network update)
 

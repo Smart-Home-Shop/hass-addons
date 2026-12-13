@@ -19,7 +19,7 @@
 #define BOARD_ID "esp32-s3-w5500"
 #endif
 #ifndef FW_VERSION
-#define FW_VERSION "0.3.1"
+#define FW_VERSION "0.3.2"
 #endif
 
 static bool ethLink = false;
@@ -89,6 +89,9 @@ static void onNetEvent(arduino_event_id_t event, arduino_event_info_t) {
 }
 
 static void startEthernet() {
+  // Default hostname for every interface, set before any of them starts, so
+  // DHCP and the router show "ttlock-gw-xxxx" rather than "esp32-xxxxxx".
+  Network.setHostname(settings.name.c_str());
   Network.onEvent(onNetEvent);
 #if defined(PIN_ETH_CS)
   if (!ETH.begin(ETH_PHY_W5500, 1, PIN_ETH_CS, PIN_ETH_INT, PIN_ETH_RST, SPI2_HOST, PIN_ETH_SCK, PIN_ETH_MISO,
