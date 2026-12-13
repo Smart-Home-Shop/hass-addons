@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.6.2] - 2026-12-13
+- Bundles gateway firmware 0.3.1 (first release delivered by network update)
+
 ## [0.6.1] - 2026-12-13
 - Operations on a lock are queued and run one at a time: an unlock no longer fails with "Command already
   in progress" when it arrives while the add-on reads new events, and a background read no longer

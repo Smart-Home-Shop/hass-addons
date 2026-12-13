@@ -19,7 +19,7 @@
 #define BOARD_ID "esp32-s3-w5500"
 #endif
 #ifndef FW_VERSION
-#define FW_VERSION "0.3.0"
+#define FW_VERSION "0.3.1"
 #endif
 
 static bool ethLink = false;
