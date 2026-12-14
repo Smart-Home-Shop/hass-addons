@@ -10,7 +10,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .client import TTLockClient
 from .const import CONF_TOKEN
 
-PLATFORMS = [Platform.LOCK, Platform.SENSOR]
+PLATFORMS = [Platform.LOCK, Platform.NUMBER, Platform.SENSOR]
 
 type TTLockConfigEntry = ConfigEntry[TTLockClient]
 

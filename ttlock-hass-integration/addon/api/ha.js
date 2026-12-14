@@ -9,6 +9,7 @@
 //   {type: "result", data: {id, ok, error?}}            answer to a command
 // Integration -> server
 //   {type: "command", data: {id, address, action: "lock"|"unlock"}}
+//   {type: "command", data: {id, address, action: "autolock", value: seconds}}
 
 const WebSocket = require('ws');
 const manager = require('../src/manager');
@@ -28,6 +29,9 @@ function haLock(lock) {
     battery: lock.getBattery(),
     rssi: lock.getRssi(),
     locked: status, // -1 unknown, 0 locked, 1 unlocked (cached: never query here)
+    autolock: lock.hasAutolock() && typeof lock.autoLockTime == 'number' && lock.autoLockTime >= 0 ? lock.autoLockTime : null,
+    has_autolock: lock.hasAutolock(),
+    last_operation: manager.lastOperation(lock.getAddress()),
   };
 }
 
@@ -74,6 +78,10 @@ module.exports = () => {
   manager.on('lockLock', broadcastLock);
   manager.on('lockUnlock', broadcastLock);
   manager.on('lockUpdated', broadcastLock);
+  manager.on('historyChanged', (address) => {
+    const lock = manager.getPairedVisible().get(address);
+    if (lock) broadcastLock(lock);
+  });
 
   wss.on('connection', (ws) => {
     console.log('Home Assistant integration connected');
@@ -92,6 +100,14 @@ module.exports = () => {
         // the lock's state may have changed or be unknown now: resend it either way
         const lock = manager.getPairedVisible().get(address);
         if (lock) broadcastLock(lock);
+      } else if (action === 'autolock') {
+        const value = Math.round(Number(msg.data.value));
+        if (!(value >= 0 && value <= 900)) {
+          error = 'Auto-lock must be 0 to 900 seconds';
+        } else {
+          ok = !!(await manager.setAutoLock(address, value));
+          if (!ok) error = 'The auto-lock time was not saved; the lock may be out of range or asleep.';
+        }
       } else {
         error = 'Unknown action';
       }

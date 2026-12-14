@@ -2,7 +2,8 @@
 
 const EventEmitter = require('events');
 const store = require("./store");
-const { TTLockClient, AudioManage, LockedStatus, LogOperateCategory, LogOperateNames } = require("ttlock-sdk-js");
+const { TTLockClient, AudioManage, LockedStatus, LogOperateCategory, LogOperateNames, FeatureValue } = require("ttlock-sdk-js");
+const describeOperation = require("./logtext");
 
 const ScanType = Object.freeze({
   NONE: 0,
@@ -53,6 +54,8 @@ class Manager extends EventEmitter {
     super();
     /** @type {Map<string, string>} why the lock last refused lock/unlock */
     this.commandErrors = new Map();
+    /** @type {Map<string, number>} when each lock's clock was last set */
+    this.clockSynced = new Map();
     this.startupStatus = -1;
     this.client = undefined;
     this.scanning = false;
@@ -901,6 +904,194 @@ class Manager extends EventEmitter {
     return false;
   }
 
+  /** Names of the lock's features (FeatureValue), as read from it this session. */
+  getFeatures(lock) {
+    return lock && lock.featureList ? [...lock.featureList].map((f) => FeatureValue[f]).filter(Boolean) : [];
+  }
+
+  _has(lock, feature) {
+    return !!(lock && lock.featureList && lock.featureList.has(feature));
+  }
+
+  /**
+   * Keep the lock's clock right: timed PINs and cards, the activity log's
+   * times and "key expired" refusals all depend on it. Set once a day, inside
+   * a connection that is open anyway.
+   */
+  async _syncClock(lock) {
+    const address = lock.getAddress();
+    if (!lock.isPaired() || Date.now() - (this.clockSynced.get(address) || 0) < 24 * 3600 * 1000) return;
+    try {
+      if (await lock.macro_adminLogin()) {
+        await lock.calibrateTimeCommand();
+        this.clockSynced.set(address, Date.now());
+        console.log("Lock clock set:", address);
+      }
+    } catch (error) {
+      console.log("Couldn't set the lock's clock:", error && error.message || error);
+    }
+  }
+
+  /** Read the lock's less common settings for the Settings page, in one connection. */
+  getLockConfig(address) {
+    return this._queue(address, () => this._getLockConfig(address), "Reading settings");
+  }
+
+  async _getLockConfig(address) {
+    const lock = this.pairedLocks.get(address);
+    if (!lock || !(await this._connectLock(lock))) return false;
+    const config = { features: this.getFeatures(lock) };
+    try {
+      if (!(await lock.macro_adminLogin())) return false;
+      if (this._has(lock, FeatureValue.PASSAGE_MODE)) {
+        config.passage = this._groupPassage(await lock.getPassageMode());
+      }
+      if (this._has(lock, FeatureValue.PASSWORD_DISPLAY_OR_HIDE)) {
+        try {
+          config.showPin = (await lock.screenPasscodeManageCommand()) == 1;
+        } catch (error) {
+          console.log("Couldn't read the PIN display setting:", error.message);
+        }
+      }
+      if (this._has(lock, FeatureValue.PASSCODE)) {
+        config.adminPasscode = (lock.privateData && lock.privateData.adminPasscode) || null;
+      }
+      return config;
+    } catch (error) {
+      console.error(error);
+      return false;
+    } finally {
+      await this._releaseLock(lock);
+    }
+  }
+
+  /** Lock entries (one per weekday) -> [{days: [1..7], start: "HHMM", end: "HHMM"}], Monday = 1. */
+  _groupPassage(entries) {
+    const groups = new Map();
+    for (const e of entries || []) {
+      if (e.type != 1) continue; // monthly entries aren't offered
+      const key = e.startHour + "-" + e.endHour;
+      if (!groups.has(key)) groups.set(key, { days: [], start: e.startHour, end: e.endHour });
+      if (e.weekOrDay >= 1 && e.weekOrDay <= 7) groups.get(key).days.push(e.weekOrDay);
+    }
+    return [...groups.values()].map((g) => ({ ...g, days: g.days.sort() }));
+  }
+
+  /** Replace every passage mode window with `windows` ([{days, start, end}]). */
+  setPassageModes(address, windows) {
+    return this._queue(address, () => this._setPassageModes(address, windows), "Saving passage mode");
+  }
+
+  async _setPassageModes(address, windows) {
+    const lock = this.pairedLocks.get(address);
+    if (!lock || !this._has(lock, FeatureValue.PASSAGE_MODE)) return false;
+    const hhmm = (v) => typeof v == "string" && /^([01]\d|2[0-3])[0-5]\d$/.test(v);
+    for (const w of windows) {
+      if (!Array.isArray(w.days) || !w.days.length || !w.days.every((d) => d >= 1 && d <= 7) || !hhmm(w.start) || !hhmm(w.end) || w.start >= w.end) {
+        throw new Error("Each passage mode window needs at least one day and a start before its end");
+      }
+    }
+    if (!(await this._connectLock(lock))) return false;
+    try {
+      if (!(await lock.macro_adminLogin())) return false;
+      await lock.clearPassageModeCommand();
+      for (const w of windows) {
+        for (const day of [...new Set(w.days)]) {
+          await lock.setPassageModeCommand({ type: 1, weekOrDay: day, month: 0, startHour: w.start, endHour: w.end });
+        }
+      }
+      return this._groupPassage(await lock.getPassageMode());
+    } catch (error) {
+      console.error(error);
+      return false;
+    } finally {
+      await this._releaseLock(lock);
+    }
+  }
+
+  /** Show or hide the digits on the keypad's screen while typing. */
+  setShowPin(address, show) {
+    return this._queue(address, () => this._setShowPin(address, show), "Saving the keypad setting");
+  }
+
+  async _setShowPin(address, show) {
+    const lock = this.pairedLocks.get(address);
+    if (!lock || !this._has(lock, FeatureValue.PASSWORD_DISPLAY_OR_HIDE)) return false;
+    if (!(await this._connectLock(lock))) return false;
+    try {
+      if (!(await lock.macro_adminLogin())) return false;
+      await lock.screenPasscodeManageCommand(show ? 1 : 0);
+      return true;
+    } catch (error) {
+      console.error(error);
+      return false;
+    } finally {
+      await this._releaseLock(lock);
+    }
+  }
+
+  /** Change the lock's super PIN (the keypad's admin code), 4 to 9 digits. */
+  setAdminPasscode(address, code) {
+    return this._queue(address, () => this._setAdminPasscode(address, code), "Changing the super PIN");
+  }
+
+  async _setAdminPasscode(address, code) {
+    const lock = this.pairedLocks.get(address);
+    if (!lock || !this._has(lock, FeatureValue.PASSCODE)) return false;
+    if (typeof code != "string" || !/^\d{4,9}$/.test(code)) throw new Error("The super PIN must be 4 to 9 digits");
+    if (!(await this._connectLock(lock))) return false;
+    try {
+      if (!(await lock.macro_adminLogin())) return false;
+      const set = await lock.setAdminKeyboardPwdCommand(code);
+      lock.privateData.adminPasscode = set;
+      await this._onUpdatedLockData(); // save the new super PIN
+      return true;
+    } catch (error) {
+      console.error(error);
+      return false;
+    } finally {
+      await this._releaseLock(lock);
+    }
+  }
+
+  /** Delete every PIN ("passcodes"), card ("cards") or fingerprint ("fingers") on the lock. */
+  clearAccess(address, kind) {
+    const labels = { passcodes: "Deleting all PINs", cards: "Deleting all cards", fingers: "Deleting all fingerprints" };
+    if (!labels[kind]) return Promise.resolve(false);
+    return this._queue(address, () => this._clearAccess(address, kind), labels[kind]);
+  }
+
+  async _clearAccess(address, kind) {
+    const lock = this.pairedLocks.get(address);
+    if (!lock || !(await this._connectLock(lock))) return false;
+    try {
+      const res = kind == "passcodes" ? await lock.clearPassCodes()
+        : kind == "cards" ? await lock.clearICCards()
+          : await lock.clearFingerprints();
+      if (res === false) return false;
+      // re-read that list so the saved copy matches the lock
+      if (kind == "passcodes") await this._getPasscodes(address);
+      else if (kind == "cards") await this._getCards(address);
+      else await this._getFingers(address);
+      this.emit("credentialsChanged", address);
+      return true;
+    } catch (error) {
+      console.error(error);
+      return false;
+    } finally {
+      await this._releaseLock(lock);
+    }
+  }
+
+  /** The newest entry of the saved activity log, described, or null. */
+  lastOperation(address) {
+    const h = store.getHistory(address);
+    const keys = Object.keys(h.records).map(Number);
+    if (!keys.length) return null;
+    const op = this._describeOperation({ ...h.records[Math.max(...keys)] });
+    return describeOperation(op);
+  }
+
   _describeOperation(operation) {
     operation.recordTypeName = LogOperateNames[operation.recordType];
     if (LogOperateCategory.LOCK.includes(operation.recordType)) {
@@ -944,6 +1135,7 @@ class Manager extends EventEmitter {
       }
       this._step(lock.getAddress(), null);
       await this._readMissingSettings(lock);
+      if (readData) await this._syncClock(lock);
       return true;
     }
     return true;

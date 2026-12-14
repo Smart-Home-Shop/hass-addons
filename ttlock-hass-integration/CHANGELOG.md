@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.10.0] - 2026-12-14
+- Passage mode: set the hours, per weekday, when the door stays open once unlocked (Settings > Schedule and keypad)
+- Keypad: show or hide the digits while a PIN is typed; see and change the super PIN
+- Delete all PINs, all cards or all fingerprints in one go (Settings > Danger zone)
+- The lock's clock is set once a day while connected. Timed PINs and cards, activity log times and "key expired"
+  refusals all depend on it, and nothing set it after pairing
+- Settings only offer what the lock supports, from the feature list it reports
+- Home Assistant: new **Auto-lock** setting (seconds, 0 = off) and **Last activity** sensor ("Unlocked with
+  fingerprint", with method, name and time). PIN digits are never sent to Home Assistant
+- Fixes in the ttlock-sdk-js library (patched at build time): reading passage mode froze the add-on when the lock
+  held more than one entry, and the keypad display setting couldn't be read while it was off
+
 ## [0.9.1] - 2026-12-14
 - When a lock refuses to lock or unlock, the add-on and Home Assistant now say why (for example "double-locked
   from inside", "frozen", "battery too low"), using the error code the lock sends. Before, every refusal was

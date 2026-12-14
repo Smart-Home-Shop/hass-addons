@@ -133,15 +133,15 @@ class TTLockClient:
                 else:
                     fut.set_exception(CommandFailed(data.get("error") or "Command failed"))
 
-    async def command(self, address: str, action: str) -> None:
-        """Send lock/unlock and wait for the add-on's answer."""
+    async def command(self, address: str, action: str, value: Any = None) -> None:
+        """Send a command (lock, unlock, autolock) and wait for the add-on's answer."""
         if not self._ws or self._ws.closed:
             raise CommandFailed("Not connected to the TTLock add-on")
         cmd_id = next(self._ids)
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self._pending[cmd_id] = fut
         await self._ws.send_json(
-            {"type": "command", "data": {"id": cmd_id, "address": address, "action": action}}
+            {"type": "command", "data": {"id": cmd_id, "address": address, "action": action, "value": value}}
         )
         try:
             await asyncio.wait_for(fut, COMMAND_TIMEOUT)

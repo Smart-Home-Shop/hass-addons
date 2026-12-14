@@ -288,6 +288,60 @@ module.exports = async (server, localIP = []) => {
             }
             break;
 
+          case "lockConfig": // passage mode, keypad display, super PIN
+            if (msg.data && msg.data.address) {
+              const config = await manager.getLockConfig(msg.data.address);
+              if (config) api.sendResult("lockConfig", { address: msg.data.address, config });
+              else api.sendError("Couldn't read the lock's settings. It may be out of range or asleep; try again.", msg);
+            }
+            break;
+
+          case "passage": // replace the passage mode windows
+            if (msg.data && msg.data.address && Array.isArray(msg.data.windows)) {
+              try {
+                const passage = await manager.setPassageModes(msg.data.address, msg.data.windows);
+                if (passage) api.sendResult("passage", { address: msg.data.address, passage });
+                else api.sendError("Passage mode was not saved. The lock may be out of range or asleep; try again.", msg);
+              } catch (error) {
+                api.sendError(error.message, msg);
+              }
+            }
+            break;
+
+          case "showPin":
+            if (msg.data && msg.data.address && typeof msg.data.show == "boolean") {
+              if (await manager.setShowPin(msg.data.address, msg.data.show)) {
+                api.sendResult("showPin", { address: msg.data.address, show: msg.data.show });
+              } else {
+                api.sendError("The keypad setting was not saved; try again.", msg);
+              }
+            }
+            break;
+
+          case "adminPasscode":
+            if (msg.data && msg.data.address) {
+              try {
+                if (await manager.setAdminPasscode(msg.data.address, String(msg.data.code || ""))) {
+                  api.sendResult("adminPasscode", { address: msg.data.address, code: String(msg.data.code) });
+                } else {
+                  api.sendError("The super PIN was not changed; try again.", msg);
+                }
+              } catch (error) {
+                api.sendError(error.message, msg);
+              }
+            }
+            break;
+
+          case "clearAccess": // delete every PIN, card or fingerprint
+            if (msg.data && msg.data.address && msg.data.kind) {
+              if (await manager.clearAccess(msg.data.address, msg.data.kind)) {
+                api.sendResult("clearAccess", { address: msg.data.address, kind: msg.data.kind });
+              } else {
+                api.sendError("They were not all deleted. The lock may be out of range or asleep; try again.", msg);
+              }
+            }
+            break;
+
           case "settings":
             if (msg.data && msg.data.address && msg.data.settings) {
               const settings = msg.data.settings;

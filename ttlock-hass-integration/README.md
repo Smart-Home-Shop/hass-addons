@@ -13,10 +13,12 @@
   - Pair and unpair locks; see which nearby locks are still paired to another account (e.g. the TTLock app)
   - Lock / unlock
   - PIN codes, IC cards and fingerprints, with validity periods
-  - Auto-lock time, sound on/off
+  - Auto-lock time, sound on/off, passage mode hours, keypad display and super PIN
+  - Delete all PINs, cards or fingerprints at once
+  - Keeps the lock's clock set
   - Activity log in plain English
 - Home Assistant entities through the bundled TTLock (local) integration, which the add-on installs and
-  Home Assistant discovers: lock, battery, signal strength; unavailable when the add-on stops. No MQTT broker needed
+  Home Assistant discovers: lock, battery, signal strength, auto-lock time, last activity; unavailable when the add-on stops. No MQTT broker needed
 
 ## Screenshots
 

@@ -1,7 +1,8 @@
-// Lock settings tab: auto-lock time, sound, and unpair/factory reset.
+// Lock settings tab: auto-lock time, sound, passage mode, keypad, deleting access, unpair/factory reset.
 import { html, useState, useEffect, useRef } from '../../vendor/preact-htm.js';
 import { request, toast } from '../api.js';
 import { Icon, Button, Switch, Banner, Badge, confirm } from '../ui.js';
+import { AdvancedSettings, ClearAccess, useLockConfig } from './lock-advanced.js';
 
 const AUTOLOCK_MAX = 60;
 const PRESETS = [0, 5, 10, 15, 30, 60];
@@ -21,6 +22,7 @@ export function LockSettingsView({ lock }) {
   const [error, setError] = useState('');
   const [unpairing, setUnpairing] = useState(false);
   const [unpairError, setUnpairError] = useState('');
+  const lockConfig = useLockConfig(address);
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
 
@@ -173,7 +175,11 @@ export function LockSettingsView({ lock }) {
       <//>
     </div>
 
+    <div class="section-title">Schedule and keypad</div>
+    <${AdvancedSettings} lock=${lock} lockConfig=${lockConfig} disabled=${busy} />
+
     <div class="section-title">Danger zone</div>
+    <${ClearAccess} lock=${lock} disabled=${busy} />
     <div class="card tone-bad">
       <div class="card-head">
         <span class="lock-icon bad"><${Icon} name="unpair" /></span>

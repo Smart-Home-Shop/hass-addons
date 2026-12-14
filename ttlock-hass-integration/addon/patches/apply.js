@@ -25,6 +25,11 @@
 // 6. When the lock refuses lock/unlock, keep its error code (the first data
 //    byte of the reply; e.g. 30 = double-locked, 28 = frozen) on the lock as
 //    lastCommandError, so the add-on can say why instead of guessing.
+// 7. Reading passage mode hung the add-on when the lock held two or more
+//    entries: the parse loop had an empty body ("while (i < n);"). Every
+//    7-byte entry is now read.
+// 8. The keypad's "show PIN" setting could not be read when it was off: the
+//    value 0 was treated as "no value".
 
 const fs = require('fs');
 const path = require('path');
@@ -223,6 +228,51 @@ patch('dist/device/TTLock.js', [
     `            console.error("Error unlocking the lock", error);`,
     `            console.error("Error unlocking the lock", error);
             this.lastCommandError = error && error.lockError; // PATCH(addon)`],
+]);
+
+// --- 7: passage mode entries ----------------------------------------------
+patch('dist/api/Commands/PassageModeCommand.js', [
+  ['passage-parse-loop',
+    `                if (this.commandData.length >= 10) {
+                    {
+                        this.dataOut.push({`,
+    `                // PATCH(addon): read every 7-byte entry (upstream looped forever on more than one)
+                while (index + 7 <= this.commandData.length) {
+                    {
+                        this.dataOut.push({`],
+  ['passage-parse-loop-end',
+    `                        index += 7;
+                    }
+                    while (index < this.commandData.length)
+                        ;
+                }`,
+    `                        index += 7;
+                    }
+                }`],
+]);
+
+// --- 8: "show PIN" value 0 --------------------------------------------------
+patch('dist/api/Commands/ScreenPasscodeManageCommand.js', [
+  ['screen-passcode-zero',
+    `    getValue() {
+        if (this.opValue) {`,
+    `    getValue() {
+        if (typeof this.opValue != "undefined") { // PATCH(addon): 0 is a value`],
+]);
+patch('dist/device/TTLockApi.js', [
+  ['screen-passcode-zero-api',
+    `                const value = cmd.getValue();
+                if (value) {
+                    return value;
+                }
+                else {
+                    throw new Error("Unable to get screenPasscode value");`,
+    `                const value = cmd.getValue();
+                if (typeof value != "undefined") { // PATCH(addon): 0 is a value
+                    return value;
+                }
+                else {
+                    throw new Error("Unable to get screenPasscode value");`],
 ]);
 
 console.log('ttlock-sdk-js: all patches applied');

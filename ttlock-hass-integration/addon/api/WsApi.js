@@ -219,6 +219,14 @@ class WsApi {
     this.ws.send(message.toJSON());
   }
 
+  /** A reply of the given type. */
+  async sendResult(type, data) {
+    const message = new Message();
+    message.setType(type);
+    message.setData(data);
+    this.ws.send(message.toJSON());
+  }
+
   async sendGatewayResult(kind, result) {
     const message = new Message();
     message.setType(kind);

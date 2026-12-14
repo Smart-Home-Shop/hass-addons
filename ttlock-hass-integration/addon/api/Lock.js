@@ -1,6 +1,6 @@
 'use strict';
 
-const { AudioManage } = require('ttlock-sdk-js');
+const { AudioManage, FeatureValue } = require('ttlock-sdk-js');
 
 class Lock {
   /** @type {string} MAC address */
@@ -31,6 +31,8 @@ class Lock {
   hasFinger;
   /** @type {boolean} If the lock has audio management */
   hasAudio;
+  /** @type {string[]} The lock's features (FeatureValue names), once read */
+  features;
 
   /**
    * 
@@ -58,6 +60,7 @@ class Lock {
     lock.hasCard = lockObject.hasICCard();
     lock.hasFinger = lockObject.hasFingerprint();
     lock.hasAudio = lockObject.hasLockSound();
+    lock.features = lockObject.featureList ? [...lockObject.featureList].map((f) => FeatureValue[f]).filter(Boolean) : [];
 
     return lock;
   }

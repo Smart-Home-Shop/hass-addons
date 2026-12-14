@@ -20,5 +20,17 @@
     "abort": {
       "already_configured": "The TTLock add-on is already set up."
     }
+  },
+  "entity": {
+    "number": {
+      "autolock": {
+        "name": "Auto-lock"
+      }
+    },
+    "sensor": {
+      "last_activity": {
+        "name": "Last activity"
+      }
+    }
   }
 }
