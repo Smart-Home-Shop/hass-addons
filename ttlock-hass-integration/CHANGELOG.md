@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.0] - 2026-12-14
+- No more MQTT: the add-on no longer needs a broker or the MQTT integration. Locks reach Home Assistant through
+  the bundled TTLock (local) integration, which talks to the add-on directly over a token-protected WebSocket
+  - The add-on copies the integration into `custom_components` (and updates it with each release); restart
+    Home Assistant once when the notification asks, then add the discovered TTLock under Devices & services
+  - Same entities as before: lock (shows locking/unlocking while a command runs, and errors when it fails),
+    battery, signal strength (disabled by default)
+  - Upgrading: delete the old TTLock devices from the MQTT integration (this also clears their retained
+    discovery messages), then set up TTLock (local). Entity IDs may need renaming back if the old ones were taken
+- The `debug_mqtt` option is gone
+
 ## [0.8.0] - 2026-12-13
 - Faster lock commands: an unlock took about 8 seconds, almost all of it connecting. Now about 2 to 3 seconds
   - Gateway firmware 0.4.1 (offered on the Gateway page) remembers each lock's Bluetooth layout instead of

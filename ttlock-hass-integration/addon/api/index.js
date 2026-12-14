@@ -8,10 +8,25 @@ const Message = require("./Message");
 const WsApi = require("./WsApi");
 const gateway = require("../src/gateway");
 
-module.exports = async (server) => {
-  const wss = new WebSocket.Server({
-    server: server,
-    path: "/api"
+module.exports = async (server, localIP = []) => {
+  // the web UI's /api and the Home Assistant integration's /ha share the server
+  const wss = new WebSocket.Server({ noServer: true });
+  const haUpgrade = require("./ha")();
+  server.on("upgrade", (req, socket, head) => {
+    const path = (req.url || "").split("?")[0];
+    if (path === "/api") {
+      // the web UI's API is for the ingress proxy only (express' IP filter doesn't see upgrades)
+      if (!process.env.ALLOW_ANY_IP && !localIP.includes(req.socket.remoteAddress)) {
+        socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+      wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
+    } else if (path === "/ha") {
+      haUpgrade(req, socket, head);
+    } else {
+      socket.destroy();
+    }
   });
 
   async function sendStatusUpdate() {

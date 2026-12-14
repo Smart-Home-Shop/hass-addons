@@ -1,0 +1,24 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Connect to the TTLock add-on. The token is in the add-on's /data/ha_token; normally the add-on is discovered and you don't need this form.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "token": "Token"
+        }
+      },
+      "hassio_confirm": {
+        "description": "Add the locks managed by the TTLock add-on to Home Assistant?"
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not connect to the TTLock add-on. Is it running?",
+      "invalid_auth": "The add-on refused the token."
+    },
+    "abort": {
+      "already_configured": "The TTLock add-on is already set up."
+    }
+  }
+}

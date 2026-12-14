@@ -1,6 +1,6 @@
 'use strict';
 
-const HomeAssistant = require('./ha');
+const hacore = require('./hacore');
 
 /**
  * Handle the initialisation process
@@ -9,11 +9,6 @@ const HomeAssistant = require('./ha');
  * - create express app
  * @param {Object} options
  * @param {string} options.settingsPath Path to the file in which lock data settings are saved
- * @param {string} options.mqttHost MQTT host
- * @param {string} options.mqttPort MQTT port
- * @param {string} options.mqttSSL MQTT ssl
- * @param {string} options.mqttUser MQTT username
- * @param {string} options.mqttPass MQTT password
  * @param {'none'|'noble'} options.gateway External BLE gateway type
  * @param {string} options.gateway_host Gateway hostname or IP
  * @param {number} options.gateway_port Gateway port
@@ -57,17 +52,6 @@ module.exports = async (options) => {
     console.log("Gateway settings incomplete; set them up in the web UI");
     manager.gatewayIncomplete = true;
   }
-  var ha;
-  if (options.mqttHost && options.mqttUser && options.mqttPass) {
-    const haOptions = {
-      mqttUrl: (options.mqttSSL == 'true' ? 'mqtts://' : 'mqtt://') + options.mqttHost + ':' + options.mqttPort,
-      mqttUser: options.mqttUser,
-      mqttPass: options.mqttPass
-    }
-    ha = new HomeAssistant(haOptions);
-    await ha.connect();
-  }
-
   if (gw.gateway == "noble" && !gatewayUsable) {
     // no usable gateway yet: don't fall back to a Bluetooth adapter the host may not have
     manager.startupStatus = 2;
@@ -111,6 +95,11 @@ module.exports = async (options) => {
     console.log("Server started");
   });
 
+  // Home Assistant: the TTLock (local) integration connects to /ha with this token
+  hacore.getToken(options.settingsPath || "/data");
+  if (hacore.installIntegration()) await hacore.notifyRestart();
+  await hacore.announce(port);
+
   const api = require("../api/index");
-  api(server);
+  api(server, localIP);
 }

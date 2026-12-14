@@ -37,11 +37,6 @@ const init = require("./src/init");
 init({
  // options go here
   settingsPath: process.env.DATA_PATH || "/data",
-  mqttHost: process.env.MQTT_HOST,
-  mqttPort: process.env.MQTT_PORT,
-  mqttSSL: process.env.MQTT_SSL,
-  mqttUser: process.env.MQTT_USER,
-  mqttPass: process.env.MQTT_PASS,
   gateway: process.env.GATEWAY || "none",
   gateway_host: process.env.GATEWAY_HOST,
   gateway_port: process.env.GATEWAY_PORT,

@@ -1,6 +1,6 @@
 {
   "name": "TTLock",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "slug": "ttlock-hass-integration",
   "description": "Manage TTLock locks locally over Bluetooth or an ESP32 gateway, without the TTLock cloud",
   "url": "https://github.com/Smart-Home-Shop/hass-addons",
@@ -15,8 +15,11 @@
   "ingress": true,
   "ingress_port": 55099,
   "ingress_entry": "frontend/",
-  "services": [
-    "mqtt:want"
+  "discovery": [
+    "ttlock_local"
+  ],
+  "map": [
+    "homeassistant_config:rw"
   ],
   "options": {
     "gateway": "none"
@@ -30,7 +33,6 @@
     "gateway_pass": "str?",
     "ignore_crc": "bool?",
     "debug_communication": "bool?",
-    "debug_mqtt": "bool?",
     "gateway_debug": "bool?"
   },
   "arch": [

@@ -1,5 +1,6 @@
 ## How to use
-1. Install the add-on and an MQTT broker (the Mosquitto add-on), and add the MQTT integration.
+1. Install and start the add-on. It installs the TTLock (local) integration into `custom_components`;
+   restart Home Assistant when it asks, then add the discovered **TTLock** under Settings > Devices & services.
 2. Start the add-on and open **TTLock** from the sidebar.
 3. If you use a network gateway (such as the ESP32 BLE gateway), press the gateway icon at the top right:
    **Find gateways** or enter its address, paste its key, **Test**, then **Save and restart**.
@@ -50,7 +51,6 @@ Sometimes the lock just does not want to send the right CRC even tho the packet 
 ```yaml
 ignore_crc: true // ignore bad CRC in responses from lock
 debug_communication: true // log BLE communication messages to and from the lock
-debug_mqtt: true // log MQTT messages sent and received
 gateway_debug: true // log websocket messages to and from the gateway
 ```
 

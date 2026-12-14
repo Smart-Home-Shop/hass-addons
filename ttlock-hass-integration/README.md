@@ -3,7 +3,6 @@
 > This is a **WORK IN PROGRESS**. Help with testing and report bugs [here](https://github.com/Smart-Home-Shop/hass-addons/issues).
 
 ## Requirements
-- An MQTT broker (the Mosquitto add-on) to get the locks into Home Assistant
 - Bluetooth near the locks: either a Bluetooth adapter on the Home Assistant machine
   ([@abandonware/noble](https://github.com/abandonware/noble) compatible), or a network gateway such as the
   ESP32 BLE gateway, which can sit right next to the locks
@@ -16,7 +15,8 @@
   - PIN codes, IC cards and fingerprints, with validity periods
   - Auto-lock time, sound on/off
   - Activity log in plain English
-- Home Assistant entities via MQTT discovery: lock, battery, signal strength; unavailable when the add-on stops
+- Home Assistant entities through the bundled TTLock (local) integration, which the add-on installs and
+  Home Assistant discovers: lock, battery, signal strength; unavailable when the add-on stops. No MQTT broker needed
 
 ## Screenshots
 

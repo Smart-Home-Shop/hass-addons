@@ -166,7 +166,7 @@ function PairableLock({ lock, busyAll }) {
         match: (d) => d.locks.some((l) => l.address === lock.address && l.paired),
         timeout: 120000,
       });
-      toast(`${lock.name} paired. It will appear in Home Assistant through MQTT.`, 'ok', 8000);
+      toast(`${lock.name} paired. It will appear in Home Assistant.`, 'ok', 8000);
     } catch (e) {
       toast(e.message, 'bad', 15000);
     }

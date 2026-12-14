@@ -1,0 +1,12 @@
+{
+  "domain": "ttlock_local",
+  "name": "TTLock (local)",
+  "codeowners": [],
+  "config_flow": true,
+  "documentation": "https://github.com/Smart-Home-Shop/hass-addons/tree/master/ttlock-hass-integration",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/Smart-Home-Shop/hass-addons/issues",
+  "requirements": [],
+  "version": "0.9.0"
+}
