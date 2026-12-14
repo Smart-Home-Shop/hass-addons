@@ -88,7 +88,7 @@ module.exports = () => {
         error = 'Unknown lock';
       } else if (action === 'lock' || action === 'unlock') {
         ok = !!(await (action === 'lock' ? manager.lockLock(address) : manager.unlockLock(address)));
-        if (!ok) error = `Could not ${action}. The lock may be out of range or asleep; try again.`;
+        if (!ok) error = manager.commandFailure(address, action);
         // the lock's state may have changed or be unknown now: resend it either way
         const lock = manager.getPairedVisible().get(address);
         if (lock) broadcastLock(lock);

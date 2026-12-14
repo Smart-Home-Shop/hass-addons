@@ -158,7 +158,7 @@ module.exports = async (server, localIP = []) => {
             if (msg.data && msg.data.address) {
               const result = await manager.lockLock(msg.data.address);
               if (!result) {
-                api.sendError("Could not lock. The lock may be out of range or asleep; try again.", msg);
+                api.sendError(manager.commandFailure(msg.data.address, "lock"), msg);
                 const locks = manager.getPairedVisible();
                 const lock = locks.get(msg.data.address);
                 if (lock) {
@@ -172,7 +172,7 @@ module.exports = async (server, localIP = []) => {
             if (msg.data && msg.data.address) {
               const result = await manager.unlockLock(msg.data.address);
               if (!result) {
-                api.sendError("Could not unlock. The lock may be out of range or asleep; try again.", msg);
+                api.sendError(manager.commandFailure(msg.data.address, "unlock"), msg);
                 const locks = manager.getPairedVisible();
                 const lock = locks.get(msg.data.address);
                 if (lock) {

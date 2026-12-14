@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.9.1] - 2026-12-14
+- When a lock refuses to lock or unlock, the add-on and Home Assistant now say why (for example "double-locked
+  from inside", "frozen", "battery too low"), using the error code the lock sends. Before, every refusal was
+  reported as "out of range or asleep"
+
 ## [0.9.0] - 2026-12-14
 - No more MQTT: the add-on no longer needs a broker or the MQTT integration. Locks reach Home Assistant through
   the bundled TTLock (local) integration, which talks to the add-on directly over a token-protected WebSocket

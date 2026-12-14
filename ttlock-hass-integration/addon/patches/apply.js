@@ -22,6 +22,9 @@
 //    firmware strings (7 GATT reads, about 0.7 s through a gateway). They
 //    don't change while the lock is paired, so they are read once per add-on
 //    start and skipped after that.
+// 6. When the lock refuses lock/unlock, keep its error code (the first data
+//    byte of the reply; e.g. 30 = double-locked, 28 = frozen) on the lock as
+//    lastCommandError, so the add-on can say why instead of guessing.
 
 const fs = require('fs');
 const path = require('path');
@@ -37,13 +40,13 @@ if (version !== EXPECTED_VERSION) {
 function patch(rel, edits) {
   const file = path.join(root, rel);
   let src = fs.readFileSync(file, 'utf8');
-  for (const [name, from, to] of edits) {
+  for (const [name, from, to, expected = 1] of edits) {
     const count = src.split(from).length - 1;
-    if (count !== 1) {
-      console.error(`ttlock-sdk-js patch "${name}": expected 1 match in ${rel}, found ${count}`);
+    if (count !== expected) {
+      console.error(`ttlock-sdk-js patch "${name}": expected ${expected} match(es) in ${rel}, found ${count}`);
       process.exit(1);
     }
-    src = src.replace(from, () => to);
+    src = src.split(from).join(to);
   }
   fs.writeFileSync(file, src);
   console.log(`ttlock-sdk-js patched: ${rel} (${edits.map((e) => e[0]).join(', ')})`);
@@ -199,6 +202,27 @@ patch('dist/device/TTBluetoothDevice.js', [
             }
             // PATCH(addon): only after the reads completed
             this.basicInfoRead = this.device.connected === true;`],
+]);
+
+// --- 6: the lock's reason for refusing lock/unlock -------------------------
+patch('dist/device/TTLockApi.js', [
+  // lockCommand reuses unlockCommand's message, hence two matches
+  ['refusal-code',
+    `throw new Error("Failed unlock response");`,
+    `throw Object.assign(new Error("Failed unlock response"), {
+                    // PATCH(addon): the lock's error code
+                    lockError: cmd.commandData && cmd.commandData.length ? cmd.commandData.readUInt8(0) : undefined
+                });`, 2],
+]);
+patch('dist/device/TTLock.js', [
+  ['refusal-code-lock',
+    `            console.error("Error locking the lock", error);`,
+    `            console.error("Error locking the lock", error);
+            this.lastCommandError = error && error.lockError; // PATCH(addon)`],
+  ['refusal-code-unlock',
+    `            console.error("Error unlocking the lock", error);`,
+    `            console.error("Error unlocking the lock", error);
+            this.lastCommandError = error && error.lockError; // PATCH(addon)`],
 ]);
 
 console.log('ttlock-sdk-js: all patches applied');

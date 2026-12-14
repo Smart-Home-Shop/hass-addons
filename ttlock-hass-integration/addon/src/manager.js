@@ -33,9 +33,26 @@ async function sleep(ms) {
  * - scanStart - scanning has started
  * - scanStop - scanning has stopped
  */
+// Why a lock refused lock/unlock: its error codes (as in the TTLock Android SDK's LockError)
+const LOCK_REFUSALS = {
+  2: "The add-on is not this lock's administrator any more (was it reset or paired elsewhere?)",
+  3: "The lock rejected the add-on's admin key (was it reset or paired elsewhere?)",
+  10: "The lock's battery is too low to move the bolt",
+  14: "The lock says the add-on's key has expired; check the lock's clock",
+  17: "The lock says the add-on's key isn't valid yet; check the lock's clock",
+  28: "The lock is frozen (locked out); unfreeze it first",
+  30: "The lock is double-locked (privacy mode) from inside; it can only be opened from inside or with the mechanical key",
+  49: "The lock no longer accepts the add-on's key; it may have been reset",
+};
+function lockRefusal(code) {
+  return LOCK_REFUSALS[code] || `The lock refused the command (error ${code})`;
+}
+
 class Manager extends EventEmitter {
   constructor() {
     super();
+    /** @type {Map<string, string>} why the lock last refused lock/unlock */
+    this.commandErrors = new Map();
     this.startupStatus = -1;
     this.client = undefined;
     this.scanning = false;
@@ -168,6 +185,12 @@ class Manager extends EventEmitter {
       stepAgeMs: a && a.stepSince ? now - a.stepSince : null,
       queued: Math.max(0, depth - (a ? 1 : 0)),  // operations waiting behind this one
     };
+  }
+
+  /** Message for a failed lock/unlock: the lock's own reason when it gave one. */
+  commandFailure(address, action) {
+    return this.commandErrors.get(address)
+      || `Could not ${action}. The lock may be out of range or asleep; try again.`;
   }
 
   getAllActivity() {
@@ -322,13 +345,18 @@ class Manager extends EventEmitter {
   }
 
   async _unlockLock(address) {
+    this.commandErrors.delete(address);
     const lock = this.pairedLocks.get(address);
     if (typeof lock != "undefined") {
       if (!(await this._connectLock(lock))) {
         return false;
       }
       try {
+        lock.lastCommandError = undefined;
         const res = await lock.unlock();
+        if (!res && typeof lock.lastCommandError == "number") {
+          this.commandErrors.set(address, lockRefusal(lock.lastCommandError));
+        }
         return res;
       } catch (error) {
         console.error(error);
@@ -342,13 +370,18 @@ class Manager extends EventEmitter {
   }
 
   async _lockLock(address) {
+    this.commandErrors.delete(address);
     const lock = this.pairedLocks.get(address);
     if (typeof lock != "undefined") {
       if (!(await this._connectLock(lock))) {
         return false;
       }
       try {
+        lock.lastCommandError = undefined;
         const res = await lock.lock();
+        if (!res && typeof lock.lastCommandError == "number") {
+          this.commandErrors.set(address, lockRefusal(lock.lastCommandError));
+        }
         return res;
       } catch (error) {
         console.error(error);
