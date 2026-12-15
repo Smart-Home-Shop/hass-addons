@@ -50,6 +50,7 @@ module.exports = async (server, localIP = []) => {
   // saved data changed in the background: open pages re-ask (they get the saved copy, no Bluetooth)
   manager.on("historyChanged", (address) => WsApi.sendChanged(wss, "historyChanged", address));
   manager.on("credentialsChanged", (address) => WsApi.sendChanged(wss, "credentialsChanged", address));
+  manager.on("keypadsChanged", (address) => WsApi.sendChanged(wss, "keypadsChanged", address));
 
   wss.on('connection', (ws) => {
 
@@ -329,6 +330,40 @@ module.exports = async (server, localIP = []) => {
               } catch (error) {
                 api.sendError(error.message, msg);
               }
+            }
+            break;
+
+          case "keypads": // wireless keypads paired here
+            if (msg.data && msg.data.address) {
+              api.sendResult("keypads", { address: msg.data.address, keypads: manager.getKeypads(msg.data.address) });
+            }
+            break;
+
+          case "keypadScan": // listen for keypads in pairing mode; each one arrives as keypadFound
+            try {
+              const seconds = Math.min(Math.max(parseInt(msg.data && msg.data.seconds) || 30, 5), 120);
+              const keypads = await manager.scanKeypads(seconds, (k) => api.sendResult("keypadFound", k));
+              api.sendResult("keypadScan", { keypads });
+            } catch (error) {
+              api.sendError(error.message, msg);
+            }
+            break;
+
+          case "keypadPair":
+            if (msg.data && msg.data.address && msg.data.keypad) {
+              try {
+                const keypad = await manager.pairKeypad(msg.data.address, String(msg.data.keypad));
+                api.sendResult("keypadPair", { address: msg.data.address, keypad });
+              } catch (error) {
+                api.sendError("The keypad was not paired: " + error.message, msg);
+              }
+            }
+            break;
+
+          case "keypadForget":
+            if (msg.data && msg.data.address && msg.data.keypad) {
+              manager.forgetKeypad(msg.data.address, String(msg.data.keypad));
+              api.sendResult("keypads", { address: msg.data.address, keypads: manager.getKeypads(msg.data.address) });
             }
             break;
 

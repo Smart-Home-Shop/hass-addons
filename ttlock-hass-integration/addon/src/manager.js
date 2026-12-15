@@ -4,6 +4,7 @@ const EventEmitter = require('events');
 const store = require("./store");
 const { TTLockClient, AudioManage, LockedStatus, LogOperateCategory, LogOperateNames, FeatureValue } = require("ttlock-sdk-js");
 const describeOperation = require("./logtext");
+const { KeypadService } = require("./keypad");
 
 const ScanType = Object.freeze({
   NONE: 0,
@@ -1081,6 +1082,45 @@ class Manager extends EventEmitter {
     } finally {
       await this._releaseLock(lock);
     }
+  }
+
+  _keypads() {
+    if (!this.keypadService) {
+      this.keypadService = new KeypadService(() => {
+        const scanner = this.client && this.client.bleService && this.client.bleService.scanner;
+        return this.gateway == "noble" && scanner && scanner.noble ? scanner.noble : null;
+      });
+    }
+    return this.keypadService;
+  }
+
+  /** Listen for wireless keypads; onFound gets each one as it is heard. */
+  async scanKeypads(seconds, onFound) {
+    const scanner = this.client && this.client.bleService && this.client.bleService.scanner;
+    const uuids = (scanner && scanner.uuids) || ["1910"];
+    return this._keypads().scan(seconds, uuids, onFound, () => !!(scanner && scanner.scannerState == "scanning"));
+  }
+
+  /** Pair a keypad (in pairing mode, heard by scanKeypads) to a paired lock. */
+  async pairKeypad(lockAddress, keypadAddress) {
+    const lock = this.pairedLocks.get(lockAddress);
+    if (!lock) throw new Error("That lock is not paired.");
+    if (!this._has(lock, FeatureValue.WIRELESS_KEYBOARD)) throw new Error("This lock doesn't support wireless keypads.");
+    // the keypad and the lock share one radio: wait for the lock to be idle
+    const result = await this._queue(lockAddress, () => this._keypads().pair(keypadAddress, lockAddress), "Pairing a keypad");
+    store.addKeypad(lockAddress, { ...result, pairedAt: Date.now() });
+    this.emit("keypadsChanged", lockAddress);
+    return result;
+  }
+
+  getKeypads(lockAddress) {
+    return store.getKeypads(lockAddress);
+  }
+
+  /** Forget a keypad here. The keypad itself keeps working until it is reset. */
+  forgetKeypad(lockAddress, keypadAddress) {
+    store.removeKeypad(lockAddress, keypadAddress);
+    this.emit("keypadsChanged", lockAddress);
   }
 
   /** The newest entry of the saved activity log, described, or null. */

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.11.0] - 2026-12-15
+- Wireless keypads: pair a TTLock wireless keypad to a lock from the add-on (Settings > Wireless keypads > Find a
+  keypad, then hold the keypad's pairing button). Needs the ESP32 gateway, and only shows for locks that report
+  wireless keypad support. Multifunction keypads (which pair through the lock) are not supported yet
+- The keypad search runs alongside the lock scan and puts the scan back as it was afterwards
+
 ## [0.10.0] - 2026-12-14
 - Passage mode: set the hours, per weekday, when the door stays open once unlocked (Settings > Schedule and keypad)
 - Keypad: show or hide the digits while a PIN is typed; see and change the super PIN

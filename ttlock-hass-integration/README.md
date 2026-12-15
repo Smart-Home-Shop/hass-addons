@@ -14,6 +14,7 @@
   - Lock / unlock
   - PIN codes, IC cards and fingerprints, with validity periods
   - Auto-lock time, sound on/off, passage mode hours, keypad display and super PIN
+  - Pair TTLock wireless keypads (with the ESP32 gateway)
   - Delete all PINs, cards or fingerprints at once
   - Keeps the lock's clock set
   - Activity log in plain English

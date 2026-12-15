@@ -41,6 +41,25 @@ class Store {
     return this.aliasData.hidden || {};
   }
 
+  /** Wireless keypads paired here, per lock. The lock itself keeps no list. */
+  getKeypads(lockAddress) {
+    return ((this.aliasData.keypads || {})[lockAddress]) || [];
+  }
+
+  addKeypad(lockAddress, keypad) {
+    this.aliasData.keypads = this.aliasData.keypads || {};
+    const list = (this.aliasData.keypads[lockAddress] || []).filter((k) => k.address != keypad.address);
+    list.push(keypad);
+    this.aliasData.keypads[lockAddress] = list;
+    this.saveData();
+  }
+
+  removeKeypad(lockAddress, keypadAddress) {
+    if (!this.aliasData.keypads || !this.aliasData.keypads[lockAddress]) return;
+    this.aliasData.keypads[lockAddress] = this.aliasData.keypads[lockAddress].filter((k) => k.address != keypadAddress);
+    this.saveData();
+  }
+
   setLockData(newData) {
     this.lockData = newData;
     this.saveData();

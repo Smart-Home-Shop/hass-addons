@@ -2,7 +2,7 @@
 import { html, useState, useEffect, useRef } from '../../vendor/preact-htm.js';
 import { request, toast } from '../api.js';
 import { Icon, Button, Switch, Banner, Badge, confirm } from '../ui.js';
-import { AdvancedSettings, ClearAccess, useLockConfig } from './lock-advanced.js';
+import { AdvancedSettings, ClearAccess, WirelessKeypads, useLockConfig } from './lock-advanced.js';
 
 const AUTOLOCK_MAX = 60;
 const PRESETS = [0, 5, 10, 15, 30, 60];
@@ -177,6 +177,7 @@ export function LockSettingsView({ lock }) {
 
     <div class="section-title">Schedule and keypad</div>
     <${AdvancedSettings} lock=${lock} lockConfig=${lockConfig} disabled=${busy} />
+    ${(lock.features || []).includes('WIRELESS_KEYBOARD') ? html`<${WirelessKeypads} lock=${lock} disabled=${busy} />` : null}
 
     <div class="section-title">Danger zone</div>
     <${ClearAccess} lock=${lock} disabled=${busy} />

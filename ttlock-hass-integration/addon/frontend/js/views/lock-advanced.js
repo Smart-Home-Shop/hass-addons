@@ -268,3 +268,111 @@ export function ClearAccess({ lock, disabled }) {
     </div>
   </div>`;
 }
+
+const SCAN_SECONDS = 30;
+
+/** Wireless keypads: find one in pairing mode and bind it to this lock. */
+export function WirelessKeypads({ lock, disabled }) {
+  const [keypads, setKeypads] = useState([]);
+  const [found, setFound] = useState(null); // null = not searched yet
+  const [scanning, setScanning] = useState(false);
+  const [pairing, setPairing] = useState('');
+  const [error, setError] = useState('');
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
+  useEffect(() => {
+    request('keypads', { address: lock.address }).then((r) => mounted.current && setKeypads(r.keypads || [])).catch(() => {});
+  }, [lock.address]);
+
+  const pairedHere = (a) => keypads.some((k) => k.address === a);
+
+  async function scan() {
+    setScanning(true);
+    setError('');
+    setFound([]);
+    try {
+      const reply = await request('keypadScan', { seconds: SCAN_SECONDS }, {
+        timeout: (SCAN_SECONDS + 20) * 1000,
+        events: ['keypadFound'],
+        onEvent: (_t, k) => mounted.current && setFound((list) => [...(list || []).filter((x) => x.address !== k.address), k]),
+      });
+      if (mounted.current) setFound(reply.keypads || []);
+    } catch (e) {
+      if (mounted.current) setError(e.message);
+    } finally {
+      if (mounted.current) setScanning(false);
+    }
+  }
+
+  async function pair(k) {
+    setPairing(k.address);
+    setError('');
+    try {
+      const reply = await request('keypadPair', { address: lock.address, keypad: k.address }, { timeout: 120000 });
+      if (!mounted.current) return;
+      setKeypads((list) => [...list.filter((x) => x.address !== k.address), reply.keypad]);
+      setFound((list) => (list || []).filter((x) => x.address !== k.address));
+      toast(`Keypad paired to ${lock.name}`, 'ok');
+    } catch (e) {
+      if (mounted.current) setError(e.message);
+    } finally {
+      if (mounted.current) setPairing('');
+    }
+  }
+
+  async function forget(k) {
+    const ok = await confirm({
+      title: 'Remove this keypad from the list?',
+      text: 'This only forgets it here. The keypad keeps opening the lock until you reset it (see its manual).',
+      confirmText: 'Remove',
+    });
+    if (!ok) return;
+    try {
+      const reply = await request('keypadForget', { address: lock.address, keypad: k.address }, { expect: 'keypads' });
+      setKeypads(reply.keypads || []);
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
+  const candidates = (found || []).filter((k) => !pairedHere(k.address));
+  return html`<div class="card">
+    <div class="card-head">
+      <span class="lock-icon"><${Icon} name="keypad" /></span>
+      <div class="grow">
+        <h3>Wireless keypads</h3>
+        <div class="muted small">A separate keypad that sends PINs to this lock. PINs are managed on the lock as usual.</div>
+      </div>
+    </div>
+    <div class="stack" style="margin-top:14px">
+      ${keypads.map((k) => html`<div class="row" key=${k.address}>
+        <span class="mono small">${k.address}</span>
+        ${typeof k.battery === 'number' ? html`<${Badge}>Battery ${k.battery}% when paired<//>` : null}
+        <span class="spacer"></span>
+        <${Button} kind="ghost" small disabled=${disabled} onClick=${() => forget(k)}>Remove<//>
+      </div>`)}
+      ${scanning ? html`<div>
+          <div class="muted small">Put the keypad in pairing mode now: hold its pairing button (on the back) until it beeps or flashes.</div>
+          <div class="bar indeterminate" style="margin-top:10px"><i></i></div>
+        </div>` : null}
+      ${candidates.map((k) => html`<div class="row" key=${k.address}>
+        <span class="mono small">${k.address}</span>
+        <span class="muted small">${k.name || 'Keypad'}${typeof k.rssi === 'number' ? ` · ${k.rssi} dBm` : ''}</span>
+        <span class="spacer"></span>
+        ${k.multifunction ? html`<span class="muted small">Multifunction keypads aren't supported yet</span>`
+          : k.pairing ? html`<${Button} small busy=${pairing === k.address} disabled=${disabled || !!pairing || scanning}
+              onClick=${() => pair(k)}>Pair<//>`
+          : html`<span class="muted small">Not in pairing mode</span>`}
+      </div>`)}
+      ${found && !scanning && !candidates.length ? html`<p class="muted small" style="margin:0">
+        No keypads heard. Hold its pairing button until it beeps, then search again.</p>` : null}
+      ${error ? html`<${Banner} tone="bad" title="Keypad">${error}<//>` : null}
+      <div class="row">
+        <span class="spacer"></span>
+        <${Button} icon="search" busy=${scanning} disabled=${disabled || scanning || !!pairing} onClick=${scan}>
+          ${scanning ? 'Searching…' : 'Find a keypad'}
+        <//>
+      </div>
+    </div>
+  </div>`;
+}
