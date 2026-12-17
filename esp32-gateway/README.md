@@ -85,6 +85,12 @@ A random AES key is generated on first boot and kept in NVS.
     cd tools && npm install && node probe.mjs <ip> <key>
     node gatt.mjs <ip> <key> <lock address>
 
+`tools/gw-host.mjs` points the TTLock add-on at a new gateway address (for example after moving
+the gateway from Wi-Fi to Ethernet): it tests the login, saves, and the add-on restarts. It goes
+through Home Assistant ingress with a long-lived token and never prints the gateway key:
+
+    HA_HOST=<ha ip>:8123 HA_TOKEN=<token> node gw-host.mjs <add-on ingress_url> <new gateway ip>
+
 `tools/w5500-probe` is a small sketch that tries common W5500 pinouts, for boards whose
 pins aren't documented.
 
