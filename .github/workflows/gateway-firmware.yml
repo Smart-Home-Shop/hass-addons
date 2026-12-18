@@ -1,0 +1,117 @@
+# Build the ESP32 gateway firmware, publish it as a GitHub release (gateway-v<version>, once per
+# FW_VERSION) and deploy the web installer (esp32-gateway/web) to GitHub Pages with that build.
+name: Gateway firmware
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "esp32-gateway/**"
+      - ".github/workflows/gateway-firmware.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: gateway-firmware
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    defaults:
+      run:
+        working-directory: esp32-gateway
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            esp32-gateway/.pio/libdeps
+          key: pio-${{ hashFiles('esp32-gateway/platformio.ini') }}
+      - run: pip install platformio
+      - run: pio run -e s3-eth
+      - id: meta
+        run: |
+          VERSION=$(grep -o 'define FW_VERSION "[^"]*"' src/main.cpp | cut -d'"' -f2)
+          BOARD=$(sed -n 's/.*-DBOARD_ID="\([^"]*\)".*/\1/p' platformio.ini | head -1)
+          test -n "$VERSION" && test -n "$BOARD"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "board=$BOARD" >> "$GITHUB_OUTPUT"
+      - name: Assemble the installer site and release files
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          BOARD: ${{ steps.meta.outputs.board }}
+          RELEASE_URL: https://github.com/${{ github.repository }}/releases/tag/gateway-v${{ steps.meta.outputs.version }}
+        run: |
+          B=.pio/build/s3-eth
+          mkdir -p ../site/firmware ../dist
+          # factory image (bootloader + partitions + app, flashed at 0x0) for new boards;
+          # the app image alone is what the add-on's network update sends
+          cp $B/firmware.factory.bin "../dist/ttlock-gateway-$BOARD-$VERSION.factory.bin"
+          cp $B/firmware.bin "../dist/ttlock-gateway-$BOARD-$VERSION.ota.bin"
+          (cd ../dist && sha256sum * > SHA256SUMS)
+          cp "../dist/ttlock-gateway-$BOARD-$VERSION.factory.bin" ../site/firmware/
+          sed -e "s|__VERSION__|$VERSION|g" -e "s|__RELEASE_URL__|$RELEASE_URL|g" web/index.html > ../site/index.html
+          cat > ../site/manifest.json <<JSON
+          {
+            "name": "TTLock BLE gateway",
+            "version": "$VERSION",
+            "new_install_prompt_erase": true,
+            "builds": [
+              { "chipFamily": "ESP32-S3", "parts": [ { "path": "firmware/ttlock-gateway-$BOARD-$VERSION.factory.bin", "offset": 0 } ] }
+            ]
+          }
+          JSON
+          python3 -m json.tool ../site/manifest.json > /dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: dist/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
+      - name: Create the release if this version has none yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: gateway-v${{ needs.build.outputs.version }}
+        run: |
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "$TAG already released; not changing it"
+            exit 0
+          fi
+          gh release create "$TAG" dist/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "TTLock BLE gateway $TAG" \
+            --notes "Firmware for the ESP32-S3 + W5500 TTLock BLE gateway.
+
+          - **New board:** install it from the web installer, https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/ (Chrome or Edge, USB cable).
+          - \`*.factory.bin\`: full image, flash at 0x0 (for example \`esptool.py --chip esp32s3 write_flash 0x0 <file>\`).
+          - \`*.ota.bin\`: the application only; the TTLock add-on sends this to running gateways over the network."
+
+  pages:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

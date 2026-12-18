@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TTLock BLE gateway: install and set up</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
+<style>
+  :root { color-scheme: light dark; --fg: #1d2430; --muted: #5d6675; --bg: #f5f6f8; --card: #fff; --line: #dde1e7; --accent: #0b6bcb; --bad: #b42318; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #e6e9ee; --muted: #9aa3b2; --bg: #14171c; --card: #1d2128; --line: #2e343d; --accent: #4aa3ff; --bad: #ff7b72; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 760px; margin: 0 auto; padding: 28px 18px 60px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 6px; }
+  p { margin: 6px 0; }
+  .muted { color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-top: 16px; }
+  .step { display: inline-block; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; text-align: center; font-weight: 600; font-size: 13px; line-height: 24px; margin-right: 8px; }
+  button, .btn { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  input { font: inherit; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); min-width: 0; flex: 1 1 160px; }
+  pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; max-height: 320px; overflow: auto; font-size: 12.5px; white-space: pre-wrap; word-break: break-all; margin: 10px 0 0; }
+  table { border-collapse: collapse; width: 100%; margin-top: 10px; font-size: 14px; }
+  td { padding: 5px 8px; border-top: 1px solid var(--line); vertical-align: top; }
+  td:first-child { color: var(--muted); white-space: nowrap; width: 1%; }
+  code { font-size: 13px; }
+  .bad { color: var(--bad); }
+  ol { padding-left: 20px; margin: 6px 0; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>TTLock BLE gateway</h1>
+  <p class="muted">Install the firmware on an ESP32-S3 gateway board from this page, then set it up and connect it to the
+    TTLock add-on in Home Assistant. Needs Chrome or Edge on a computer (Web Serial), and a USB cable to the board.</p>
+  <p class="muted" id="version">Latest firmware: <b>__VERSION__</b> for the ESP Ethernet Interface V2 board
+    (<a href="__RELEASE_URL__">release notes and files</a>).</p>
+
+  <div class="card">
+    <h2><span class="step">1</span>Install the firmware</h2>
+    <p>Plug the board into this computer with USB, press <b>Install</b> and pick its serial port (CP2102N, "USB to UART").
+      On a new board, choose to erase it. On a gateway you already use, don't erase: erasing makes a new key, and the
+      add-on will need it again.</p>
+    <div class="row">
+      <esp-web-install-button manifest="manifest.json">
+        <button slot="activate" class="primary">Install</button>
+        <span slot="unsupported" class="bad">This browser can't talk to USB serial ports. Use Chrome or Edge on a computer.</span>
+        <span slot="not-allowed" class="bad">Open this page over HTTPS to install.</span>
+      </esp-web-install-button>
+    </div>
+    <p class="muted">A gateway that is already running and connected to the add-on doesn't need this: the add-on updates it
+      over the network (add-on → Gateway → Update).</p>
+  </div>
+
+  <div class="card">
+    <h2><span class="step">2</span>Connect it to the network</h2>
+    <p><b>Ethernet (best):</b> plug in a network cable. The gateway gets an address by DHCP; nothing to set.</p>
+    <p><b>Wi-Fi:</b> only used when Ethernet has no address after 20 seconds. Connect below, then save the network.</p>
+    <div class="row">
+      <button id="connect" class="primary">Connect to the gateway</button>
+      <button id="disconnect" class="hidden">Disconnect</button>
+      <span id="conn" class="muted">Not connected. Close the Install window first if it is open.</span>
+    </div>
+    <div id="wifiBox" class="hidden">
+      <div class="row">
+        <input id="ssid" placeholder="Wi-Fi name (SSID)" autocomplete="off">
+        <input id="pass" type="password" placeholder="Password (blank if open)" autocomplete="new-password">
+        <button id="wifiSave">Save Wi-Fi</button>
+      </div>
+      <p class="muted">Wi-Fi names with spaces can't be set this way (the console splits on the first space);
+        passwords can have spaces.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="step">3</span>Add it to Home Assistant</h2>
+    <ol>
+      <li>In Home Assistant: Settings → Add-ons → Add-on store → ⋮ → Repositories, add
+        <code>https://github.com/Smart-Home-Shop/hass-addons</code>, then install <b>TTLock</b> and start it.</li>
+      <li>With the gateway connected above, press <b>Read settings</b>. It shows the gateway's address and its key.</li>
+      <li>In the add-on's <b>Gateway</b> page, enter the address and the key (user and password <code>admin</code>
+        unless you changed them), press <b>Test</b>, then <b>Save</b>.</li>
+      <li>Touch a lock's keypad to wake it, then <b>Scan for locks</b> and <b>Pair</b> in the add-on. Restart Home
+        Assistant when it asks, and add the discovered <b>TTLock (local)</b> integration.</li>
+    </ol>
+    <div class="row">
+      <button id="status" disabled>Read settings</button>
+      <button id="reboot" disabled>Restart the gateway</button>
+    </div>
+    <table id="settings" class="hidden"></table>
+    <p id="keyNote" class="muted hidden">The key is what lets the add-on log in to the gateway. It is read straight from
+      the board over USB and never leaves this page.</p>
+  </div>
+
+  <div class="card">
+    <h2>Console</h2>
+    <p class="muted">The gateway's serial output while connected. Type a command (<code>help</code> lists them).</p>
+    <pre id="log"></pre>
+    <div class="row">
+      <input id="cmd" placeholder="command" autocomplete="off" disabled>
+      <button id="send" disabled>Send</button>
+    </div>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let port = null, reader = null, writer = null, buffer = '', waiters = [];
+
+function log(text) {
+  const el = $('log');
+  el.textContent = (el.textContent + text).slice(-20000);
+  el.scrollTop = el.scrollHeight;
+}
+
+function setConnected(on, msg) {
+  $('conn').textContent = msg;
+  $('connect').classList.toggle('hidden', on);
+  $('disconnect').classList.toggle('hidden', !on);
+  $('wifiBox').classList.toggle('hidden', !on);
+  for (const id of ['status', 'reboot', 'cmd', 'send']) $(id).disabled = !on;
+}
+
+async function readLoop() {
+  const decoder = new TextDecoder();
+  try {
+    while (port && reader) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const text = decoder.decode(value, { stream: true });
+      log(text);
+      buffer = (buffer + text).slice(-8000);
+      waiters = waiters.filter((w) => !w(buffer));
+    }
+  } catch (e) {
+    log(`\n[serial error: ${e.message}]\n`);
+  }
+}
+
+/** Send a console line and resolve once `until` matches the output (or after ms). */
+function command(line, until, ms = 4000) {
+  buffer = '';
+  return new Promise(async (resolve) => {
+    const t = setTimeout(() => resolve(buffer), ms);
+    if (until) waiters.push((b) => { if (until.test(b)) { clearTimeout(t); setTimeout(() => resolve(buffer), 150); return true; } return false; });
+    await writer.write(new TextEncoder().encode(line + '\n'));
+  });
+}
+
+$('connect').onclick = async () => {
+  if (!('serial' in navigator)) { setConnected(false, 'This browser has no Web Serial. Use Chrome or Edge on a computer.'); return; }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    // keep the board running: the auto-reset circuit holds it in reset or bootloader otherwise
+    await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+    reader = port.readable.getReader();
+    writer = port.writable.getWriter();
+    setConnected(true, 'Connected.');
+    readLoop();
+  } catch (e) {
+    port = null;
+    setConnected(false, e.name === 'NotFoundError' ? 'No port chosen.' : `Couldn't open the port: ${e.message}`);
+  }
+};
+
+$('disconnect').onclick = async () => {
+  try { await reader.cancel(); } catch (e) {}
+  try { reader.releaseLock(); writer.releaseLock(); await port.close(); } catch (e) {}
+  port = reader = writer = null;
+  setConnected(false, 'Disconnected.');
+};
+
+$('status').onclick = async () => {
+  const out = await command('status', /gateway_pass:\s*\S+/);
+  const get = (k) => { const m = out.match(new RegExp(`${k}:\\s*(\\S+)`)); return m ? m[1] : ''; };
+  const rows = [
+    ['Address', get('gateway_host') === '<ip>' ? 'none yet: no network (plug in Ethernet or set Wi-Fi)' : get('gateway_host')],
+    ['Port', get('gateway_port')], ['Key', get('gateway_key')],
+    ['User', get('gateway_user')], ['Password', get('gateway_pass')],
+  ];
+  const fw = out.match(/TTLock BLE gateway (\S+)\s+\(([^)]*)\)/);
+  if (fw) rows.unshift(['Firmware', `${fw[1]} (${fw[2]})`]);
+  const t = $('settings');
+  t.innerHTML = '';
+  if (!get('gateway_key')) { t.innerHTML = '<tr><td>Result</td><td class="bad">No answer. Wait a few seconds after a restart and try again.</td></tr>'; }
+  else for (const [k, v] of rows) { const tr = t.insertRow(); tr.insertCell().textContent = k; const c = tr.insertCell(); c.textContent = v; c.style.fontFamily = k === 'Key' ? 'monospace' : ''; }
+  t.classList.remove('hidden');
+  $('keyNote').classList.toggle('hidden', !get('gateway_key'));
+};
+
+$('wifiSave').onclick = async () => {
+  const ssid = $('ssid').value.trim(), pass = $('pass').value;
+  if (!ssid || /\s/.test(ssid)) { log('\n[enter a Wi-Fi name without spaces]\n'); return; }
+  await command(`wifi ${ssid}${pass ? ' ' + pass : ''}`, /wifi saved/);
+  $('pass').value = '';
+};
+
+$('reboot').onclick = () => command('reboot', null, 500);
+
+async function sendTyped() {
+  const v = $('cmd').value.trim();
+  if (!v) return;
+  $('cmd').value = '';
+  await command(v, null, 300);
+}
+$('send').onclick = sendTyped;
+$('cmd').onkeydown = (e) => { if (e.key === 'Enter') sendTyped(); };
+</script>
+</body>
+</html>

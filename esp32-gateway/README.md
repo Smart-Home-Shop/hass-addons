@@ -15,6 +15,15 @@ MISO 11, RST 9, INT 8), CP2102N on UART0, WS2812 on GPIO38. These pins are set i
 
 ## Build and flash
 
+**Without building:** the [web installer](https://smart-home-shop.github.io/hass-addons/) (Chrome or Edge, USB cable) flashes the latest
+release, then connects to the board over serial to set Wi-Fi and show the add-on settings (address and key).
+It is built from `web/index.html` by `.github/workflows/gateway-firmware.yml`, which runs on every push to
+`master` that touches this folder: it builds the firmware, deploys the installer to GitHub Pages and, the first
+time a `FW_VERSION` is seen, publishes a `gateway-v<version>` release with the full image (`*.factory.bin`,
+flash at 0x0) and the update image (`*.ota.bin`).
+
+**From source:**
+
     pio run -t upload --upload-port /dev/ttyUSB0
     pio device monitor          # serial console, 115200
 
