@@ -3,14 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TTLock BLE gateway: install and set up</title>
+<title>TTLock BLE gateway: install and set up | Smart Home Shop</title>
+<meta name="description" content="Install the Smart Home Shop TTLock Bluetooth gateway firmware from your browser and connect it to Home Assistant.">
+<meta name="theme-color" content="#26b4bc">
+<link rel="icon" href="favicon.ico" sizes="48x48">
+<link rel="icon" href="img/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="img/icon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
 <script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
 <style>
-  :root { color-scheme: light dark; --fg: #1d2430; --muted: #5d6675; --bg: #f5f6f8; --card: #fff; --line: #dde1e7; --accent: #0b6bcb; --bad: #b42318; }
-  @media (prefers-color-scheme: dark) { :root { --fg: #e6e9ee; --muted: #9aa3b2; --bg: #14171c; --card: #1d2128; --line: #2e343d; --accent: #4aa3ff; --bad: #ff7b72; } }
+  :root { color-scheme: light dark; --fg: #1d2430; --muted: #5d6675; --bg: #f5f6f8; --card: #fff; --line: #dde1e7; --accent: #1f9ca3; --brand: #26b4bc; --grad: linear-gradient(90deg, #2ee0d6, #3aa0f5 45%, #6d6af5 75%, #c18cf7); --bad: #b42318; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #e6e9ee; --muted: #9aa3b2; --bg: #14171c; --card: #1d2128; --line: #2e343d; --accent: #26b4bc; --bad: #ff7b72; } }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
-  main { max-width: 760px; margin: 0 auto; padding: 28px 18px 60px; }
+  body { border-top: 4px solid transparent; border-image: var(--grad) 1; margin: 0; font: 15px/1.5 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 18px 40px; }
+  a { color: var(--accent); }
+  .brand { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
+  .brand a.home { display: flex; align-items: center; gap: 10px; color: var(--fg); text-decoration: none; font-weight: 650; font-size: 16px; }
+  .brand img { height: 38px; width: auto; }
+  .brand .shop { font-size: 14px; white-space: nowrap; }
+  footer { max-width: 760px; margin: 0 auto; padding: 0 18px 40px; font-size: 13px; color: var(--muted); display: flex; gap: 6px 16px; flex-wrap: wrap; }
+  footer a { color: var(--muted); }
   h1 { font-size: 24px; margin: 0 0 4px; }
   h2 { font-size: 17px; margin: 0 0 6px; }
   p { margin: 6px 0; }
@@ -34,6 +47,10 @@
 </head>
 <body>
 <main>
+  <header class="brand">
+    <a class="home" href="https://smarthomeshopuk.com/"><img src="img/shs-logo.png" alt="" width="33" height="38">Smart Home Shop</a>
+    <a class="shop" href="https://smarthomeshopuk.com/">Visit the shop →</a>
+  </header>
   <h1>TTLock BLE gateway</h1>
   <p class="muted">Install the firmware on an ESP32-S3 gateway board from this page, then set it up and connect it to the
     TTLock add-on in Home Assistant. Needs Chrome or Edge on a computer (Web Serial), and a USB cable to the board.</p>
@@ -106,6 +123,12 @@
     </div>
   </div>
 </main>
+<footer>
+  <span>Smart Home Shop UK</span>
+  <a href="https://smarthomeshopuk.com/">smarthomeshopuk.com</a>
+  <a href="https://github.com/Smart-Home-Shop/hass-addons">Source on GitHub</a>
+  <a href="https://github.com/Smart-Home-Shop/hass-addons/releases">All firmware releases</a>
+</footer>
 <script>
 const $ = (id) => document.getElementById(id);
 let port = null, reader = null, writer = null, buffer = '', waiters = [];

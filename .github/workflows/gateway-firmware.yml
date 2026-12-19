@@ -62,6 +62,7 @@ jobs:
           (cd ../dist && sha256sum * > SHA256SUMS)
           cp "../dist/ttlock-gateway-$BOARD-$VERSION.factory.bin" ../site/firmware/
           sed -e "s|__VERSION__|$VERSION|g" -e "s|__RELEASE_URL__|$RELEASE_URL|g" web/index.html > ../site/index.html
+          cp -r web/img web/favicon.ico ../site/
           cat > ../site/manifest.json <<JSON
           {
             "name": "TTLock BLE gateway",
