@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1] - 2026-12-22
+- Fixed the cause of most random failures: the checksum on about one command in nine was wrong. TTLock's locks and
+  app use a checksum table that differs from the standard one in a single entry, and the library this add-on is built
+  on used the standard table. The lock rejected those commands ("Could not unlock", "PIN operation failed"), and
+  the same share of the lock's replies looked corrupt. The PIN list of a lock could fail at the same point every
+  time, hiding PINs that still opened the door
+
 ## [0.12.0] - 2026-12-22
 - Timed PINs: a new PIN can be given a start and an end (Access > Add PIN > switch off Permanent). The list shows
   each PIN as Permanent, Timed, Expired or Not yet valid

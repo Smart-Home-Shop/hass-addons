@@ -35,6 +35,13 @@
 //    the add-on then showed it as the lock's real contents. A failed read now
 //    throws. Only an explicit refusal from the lock, before any entry was
 //    read, still counts as "none".
+// 0. THE CHECKSUM TABLE. TTLock's table (in the app's native libLockCore.so,
+//    and in the locks) differs from the textbook Dallas/Maxim CRC-8 table in
+//    one entry: index 33 is 7, not 125. Upstream uses the textbook table, so
+//    about one frame in nine (any whose running checksum passes through 33)
+//    was sent with a checksum the lock rejects (its error 1), and one reply in
+//    nine looked corrupt. This was behind random failures of unlock, PIN adds
+//    and list reads, and behind the "stale checksum" that 1 and 2 work around.
 // 10. When the lock refuses a PIN change, keep its error code (e.g. 20 = PIN
 //    already exists, 22 = memory full) as lastCommandError.
 
@@ -63,6 +70,13 @@ function patch(rel, edits) {
   fs.writeFileSync(file, src);
   console.log(`ttlock-sdk-js patched: ${rel} (${edits.map((e) => e[0]).join(', ')})`);
 }
+
+// --- 0: TTLock's checksum table ------------------------------------------------
+patch('dist/util/dscrc_table.js', [
+  ['ttlock-crc-table-entry-33',
+    `    35, 125, 159, 193, 66, 28, 254, 160,`,
+    `    35, 7 /* PATCH(addon): TTLock's table has 7 here, not 125 */, 159, 193, 66, 28, 254, 160,`],
+]);
 
 // --- 1 + 2: checksum handling in the command/response loop ------------------
 patch('dist/device/TTBluetoothDevice.js', [
