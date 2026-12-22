@@ -207,24 +207,12 @@ module.exports = async (server, localIP = []) => {
               }
 
               const passcode = msg.data.passcode;
-              let res = false;
-              if (passcode.passCode == -1) { // add
-                res = await manager.addPasscode(msg.data.address, passcode.type, passcode.newPassCode, passcode.startDate, passcode.endDate);
-              } else if (passcode.newPassCode == -1) { // delete
-                res = await manager.deletePasscode(msg.data.address, passcode.type, passcode.passCode);
-              } else { // update
-                res = await manager.updatePasscode(msg.data.address, passcode.type, passcode.passCode, passcode.newPassCode, passcode.startDate, passcode.endDate);
-              }
-              if (res) {
-                // send updated passcode list
-                const passcodes = await manager.getPasscodes(msg.data.address);
-                if (passcodes !== false) {
-                  api.sendPasscodes(msg.data.address, passcodes);
-                } else { // notify failure
-                  api.sendError("Failed fetching PINs", msg);
-                }
-              } else { // notify failure
-                api.sendError("PIN operation failed", msg);
+              const op = passcode.passCode == -1 ? "add" : passcode.newPassCode == -1 ? "delete" : "update";
+              try {
+                const passcodes = await manager.changePasscode(msg.data.address, op, passcode);
+                api.sendPasscodes(msg.data.address, passcodes);
+              } catch (error) {
+                api.sendError(error.message, msg);
               }
             }
             break;

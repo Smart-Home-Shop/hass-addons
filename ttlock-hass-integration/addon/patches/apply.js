@@ -30,6 +30,13 @@
 //    7-byte entry is now read.
 // 8. The keypad's "show PIN" setting could not be read when it was off: the
 //    value 0 was treated as "no value".
+// 9. Reading the PIN, card or fingerprint list returned an empty or partial
+//    list when the read failed (connection dropped, admin login failed), and
+//    the add-on then showed it as the lock's real contents. A failed read now
+//    throws. Only an explicit refusal from the lock, before any entry was
+//    read, still counts as "none".
+// 10. When the lock refuses a PIN change, keep its error code (e.g. 20 = PIN
+//    already exists, 22 = memory full) as lastCommandError.
 
 const fs = require('fs');
 const path = require('path');
@@ -274,5 +281,51 @@ patch('dist/device/TTLockApi.js', [
                 else {
                     throw new Error("Unable to get screenPasscode value");`],
 ]);
+
+// --- 9 + 10: list reads that fail must not look like empty lists --------------
+const LOCK_ERROR = `{
+                    // PATCH(addon): the lock's error code
+                    lockError: cmd.commandData && cmd.commandData.length ? cmd.commandData.readUInt8(0) : undefined
+                }`;
+patch('dist/device/TTLockApi.js', [
+  ...['Failed create passcode response', 'Failed update passcode response', 'Failed delete passcode response',
+    'Failed clear passcodes response', 'Failed get passCodes response', 'Failed get IC response', 'Failed get FR response',
+  ].map((m) => ['lock-error: ' + m, `throw new Error("${m}");`, `throw Object.assign(new Error("${m}"), ${LOCK_ERROR});`]),
+]);
+const listEdits = [];
+for (const [log, what] of [['passCodes', 'passCodes'], ['IC Cards', 'IC Cards'], ['Fingerprints', 'Fingerprints']]) {
+  listEdits.push(['list-login: ' + what,
+    `            if (await this.macro_adminLogin()) {
+                let sequence = 0;
+                do {
+                    console.log("========= get ${log}", sequence);`,
+    `            // PATCH(addon): no login means no list, not an empty list
+            if (!(await this.macro_adminLogin())) {
+                throw new Error("Admin login failed");
+            }
+            {
+                let sequence = 0;
+                do {
+                    console.log("========= get ${log}", sequence);`]);
+  listEdits.push(['list-rethrow: ' + what,
+    `            console.error("Error while getting ${log}", error);
+        }
+        return data;`,
+    `            console.error("Error while getting ${log}", error);
+            // PATCH(addon): a failed read is a failure. Only the lock itself
+            // saying no, before any entry arrived, is taken as "none".
+            if (!(error && typeof error.lockError == "number" && data.length == 0)) {
+                throw error;
+            }
+        }
+        return data;`]);
+}
+for (const what of ['adding passcode', 'updating passcode', 'deleting passcode', 'clearing passcodes']) {
+  listEdits.push(['pin-error: ' + what,
+    `            console.error("Error while ${what}", error);`,
+    `            console.error("Error while ${what}", error);
+            this.lastCommandError = error && error.lockError; // PATCH(addon)`]);
+}
+patch('dist/device/TTLock.js', listEdits);
 
 console.log('ttlock-sdk-js: all patches applied');

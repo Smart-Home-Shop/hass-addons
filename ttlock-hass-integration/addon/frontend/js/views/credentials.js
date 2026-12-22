@@ -10,7 +10,16 @@ import {
   PERMANENT_START, PERMANENT_END, isPermanent, ttToInput, inputToTT, validity,
 } from '../ui.js';
 
-const PIN_TYPES = { 1: 'Permanent', 2: 'Limited uses', 3: 'Timed', 4: 'Recurring' };
+/** Badge for a PIN: what kind it is now, from its dates (the app's PINs are all the lock's "period" type). */
+function pinKind(p) {
+  if (p.type === 2) return { text: 'Limited uses', tone: 'info' };
+  if (p.type === 4) return { text: 'Recurring', tone: 'info' };
+  if (isPermanent(p.startDate, p.endDate)) return { text: 'Permanent', tone: '' };
+  const now = dateToTT(new Date());
+  if (p.endDate && p.endDate <= now) return { text: 'Expired', tone: 'bad' };
+  if (p.startDate && p.startDate > now) return { text: 'Not yet valid', tone: 'warn' };
+  return { text: 'Timed', tone: 'info' };
+}
 
 const KINDS = {
   pin: { list: 'passcodes', type: 'passcode', icon: 'keypad', title: 'PIN codes', one: 'PIN code', many: 'PIN codes' },
@@ -217,7 +226,7 @@ function PinSection({ items, disabled, busy, onAdd, onEdit, onDelete, onRetry })
         <thead><tr><th>PIN</th><th class="hide-sm">Type</th><th>Valid</th><th></th></tr></thead>
         <tbody>${items.map((p) => html`<tr key=${p.passCode}>
           <td><span class="mono"><b>${p.passCode}</b></span></td>
-          <td class="hide-sm"><${Badge} tone=${p.type === 1 ? '' : 'info'}>${PIN_TYPES[p.type] || `Type ${p.type}`}<//></td>
+          <td class="hide-sm"><${Badge} tone=${pinKind(p).tone}>${pinKind(p).text}<//></td>
           <td class="small">${validity(p.startDate, p.endDate)}</td>
           <${RowActions} rowKey=${'pin:' + p.passCode} busy=${busy} disabled=${disabled}
             editTitle="Change PIN" deleteTitle="Delete PIN"
@@ -263,6 +272,14 @@ function AliasSection({ kind, items, disabled, busy, onAdd, onEdit, onDelete, on
 function PinDialog({ item, existing, onClose, onSubmit }) {
   const editing = !!item;
   const [pin, setPin] = useState('');
+  const [permanent, setPermanent] = useState(true);
+  const [start, setStart] = useState(() => ttToInput(dateToTT(new Date())));
+  const [end, setEnd] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    return ttToInput(dateToTT(d));
+  });
+  const [dateError, setDateError] = useState('');
   const [error, setError] = useState('');      // validation
   const [failed, setFailed] = useState('');    // from the lock
   const [running, setRunning] = useState(false);
@@ -280,11 +297,20 @@ function PinDialog({ item, existing, onClose, onSubmit }) {
     const v = check();
     setError(v);
     if (v) return;
+    let startDate = PERMANENT_START, endDate = PERMANENT_END;
+    if (!editing && !permanent) {
+      startDate = inputToTT(start);
+      endDate = inputToTT(end);
+      if (!startDate || !endDate) return setDateError('Choose both a start and an end.');
+      if (startDate >= endDate) return setDateError('The end must be after the start.');
+      if (endDate <= dateToTT(new Date())) return setDateError('That end is already in the past.');
+    }
+    setDateError('');
     setFailed('');
     setRunning(true);
     const passcode = editing
       ? { ...item, newPassCode: pin }
-      : { type: 1, passCode: -1, newPassCode: pin, startDate: PERMANENT_START, endDate: PERMANENT_END };
+      : { type: 3, passCode: -1, newPassCode: pin, startDate, endDate };
     try {
       await onSubmit({ passcode });
       toast(editing ? `PIN changed to ${pin}` : `PIN ${pin} added`, 'ok');
@@ -302,11 +328,22 @@ function PinDialog({ item, existing, onClose, onSubmit }) {
     <form onSubmit=${save} class="stack">
       ${failed ? html`<${Banner} tone="bad" title="The lock didn't accept the change">${failed}<//>` : null}
       <${Field} label=${editing ? 'New PIN' : 'PIN'} error=${error}
-          hint=${editing ? 'Its type and validity stay the same.' : 'Works at any time, until you delete it.'}>
+          hint=${editing ? 'Its validity stays the same.' : ''}>
         <input type="text" inputmode="numeric" autocomplete="off" maxlength="9" pattern="[0-9]*" class="mono"
           value=${pin} disabled=${running} autofocus
           onInput=${(e) => { setPin(e.currentTarget.value.replace(/\D/g, '')); setError(''); }} />
       <//>
+      ${!editing ? html`<${Switch} checked=${permanent} disabled=${running} label="Permanent: works at any time, until you delete it"
+        onChange=${(v) => { setPermanent(v); setDateError(''); }} />` : null}
+      ${!editing && !permanent ? html`<div class="form-grid">
+        <${Field} label="Valid from">
+          <input type="datetime-local" value=${start} disabled=${running} onInput=${(e) => { setStart(e.currentTarget.value); setDateError(''); }} />
+        <//>
+        <${Field} label="Valid until" error=${dateError}>
+          <input type="datetime-local" value=${end} disabled=${running} onInput=${(e) => { setEnd(e.currentTarget.value); setDateError(''); }} />
+        <//>
+      </div>
+      <div class="muted small">The lock checks these times against its own clock, which the add-on sets once a day. The PIN stays in the list after it expires, until you delete it.</div>` : null}
       ${running ? html`<div class="muted small row"><${Spinner} />Talking to the lock…</div>` : null}
     </form>
   <//>`;

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.12.0] - 2026-12-22
+- Timed PINs: a new PIN can be given a start and an end (Access > Add PIN > switch off Permanent). The list shows
+  each PIN as Permanent, Timed, Expired or Not yet valid
+- PINs are now added the way the TTLock app adds them. The add-on used a different PIN type with a malformed
+  command, which some locks (S31) accepted only some of the time
+- After adding, changing or deleting a PIN the add-on reads the lock's PIN list back and checks the change is really
+  there. "Success" with no PIN on the lock can no longer happen: you get an error saying what went wrong
+- When the lock refuses a PIN it says why ("That PIN is already on the lock", "PIN memory is full", ...)
+- Fixed: when reading the PIN, card or fingerprint list failed part-way (connection dropped, login failed), the
+  add-on showed an empty or partial list as if it were the lock's real contents, so PINs that still opened the door
+  could be missing from the list. A failed read now shows as failed, with a Retry
+- A PIN that was changed is listed by the code that works now, not the one it was created with
+
 ## [0.11.0] - 2026-12-15
 - Wireless keypads: pair a TTLock wireless keypad to a lock from the add-on (Settings > Wireless keypads > Find a
   keypad, then hold the keypad's pairing button). Needs the ESP32 gateway, and only shows for locks that report

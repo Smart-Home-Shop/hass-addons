@@ -46,6 +46,47 @@ const LOCK_REFUSALS = {
   30: "The lock is double-locked (privacy mode) from inside; it can only be opened from inside or with the mechanical key",
   49: "The lock no longer accepts the add-on's key; it may have been reset",
 };
+// Why a lock refused a PIN change
+const PIN_REFUSALS = {
+  15: "The lock doesn't accept a PIN of that length",
+  16: "That PIN is the same as the lock's super PIN or delete PIN; choose another",
+  20: "That PIN is already on the lock",
+  21: "The lock has no such PIN (it may have been deleted already); press Refresh",
+  22: "The lock's PIN memory is full; delete one first",
+  32: "The lock rejected the PIN or its dates as invalid",
+};
+function pinRefusal(code) {
+  return PIN_REFUSALS[code] || LOCK_REFUSALS[code] || `The lock refused the PIN change (error ${code})`;
+}
+
+// The lock's PIN types: 1 permanent, 2 limited uses, 3 period, 4 recurring
+const PIN_TYPE_PERIOD = 3;
+
+// "Permanent" as the TTLock app writes it: 1 Feb 2000 to 1 Dec 2099
+const PIN_ALWAYS_START = "200002010000";
+const PIN_ALWAYS_END = "209912010000";
+/** Start and end ("YYYYMMDDHHmm") to send for a new PIN; no or open-ended dates mean always. */
+function pinValidity(start, end) {
+  const ok = (v) => /^\d{12}$/.test(String(v || ""));
+  const s = ok(start) && String(start) > "200101010000" ? String(start) : PIN_ALWAYS_START;
+  const e = ok(end) && String(end) < "209901010000" ? String(end) : PIN_ALWAYS_END;
+  if (s >= e) throw new Error("The PIN's end must be after its start.");
+  return [s, e];
+}
+
+/**
+ * A PIN as the lock lists it has two codes: the one that works now and the
+ * one it was created with (they differ only after a change). passCode is the
+ * working one; originalPassCode is kept only when it differs.
+ */
+function normalisePasscode(p) {
+  const current = String(p.newPassCode || p.passCode || "");
+  const original = String(p.originalPassCode || p.passCode || "");
+  const out = { type: p.type, passCode: current, startDate: p.startDate, endDate: p.endDate };
+  if (original && original != current) out.originalPassCode = original;
+  return out;
+}
+
 function lockRefusal(code) {
   return LOCK_REFUSALS[code] || `The lock refused the command (error ${code})`;
 }
@@ -442,7 +483,7 @@ class Manager extends EventEmitter {
     const cards = (c.cards || []).map((x) => ({ ...x, alias: store.getCardAlias(x.cardNumber) }));
     const fingers = (c.fingers || []).map((x) => ({ ...x, alias: store.getFingerAlias(x.fpNumber) }));
     return {
-      passcodes: lock && !lock.hasPassCode() ? false : c.passcodes || [],
+      passcodes: lock && !lock.hasPassCode() ? false : (c.passcodes || []).map(normalisePasscode),
       cards: lock && !lock.hasICCard() ? false : cards,
       fingers: lock && !lock.hasFingerprint() ? false : fingers,
       checkedAt: Math.min(...need.map((k) => c.checkedAt[k])),
@@ -464,73 +505,71 @@ class Manager extends EventEmitter {
     }
   }
 
-  addPasscode(address, type, passCode, startDate, endDate) {
-    return this._queue(address, () => this._addPasscode(address, type, passCode, startDate, endDate), "Adding a PIN code");
+  /**
+   * Add, change or delete a PIN, then read the lock's PIN list back in the same
+   * connection. Resolves to the list. Rejects with a message for the user when
+   * the lock refused, the list could not be read, or the list doesn't show the
+   * change (the lock's reply alone is not trusted).
+   * @param {"add"|"update"|"delete"} op
+   * @param {{passCode?: string, newPassCode?: string, originalPassCode?: string, type?: number, startDate?: string, endDate?: string}} pin
+   */
+  changePasscode(address, op, pin) {
+    const labels = { add: "Adding a PIN code", update: "Changing a PIN code", delete: "Deleting a PIN code" };
+    return this._queue(address, () => this._changePasscode(address, op, pin), labels[op]);
   }
 
-  async _addPasscode(address, type, passCode, startDate, endDate) {
+  async _changePasscode(address, op, pin) {
     const lock = this.pairedLocks.get(address);
-    if (typeof lock != "undefined") {
-      if (!lock.hasPassCode()) {
-        return false;
-      }
-      if (!(await this._connectLock(lock))) {
-        return false;
-      }
-      try {
-        const res = await lock.addPassCode(type, passCode, startDate, endDate);
-        return res;
-      } catch (error) {
-        console.error(error);
-      }
+    if (!lock || !lock.hasPassCode()) throw new Error("This lock has no keypad PINs.");
+    const code = String(op == "add" ? pin.newPassCode : pin.passCode);
+    const newCode = op == "delete" ? "" : String(pin.newPassCode);
+    for (const c of op == "delete" ? [code] : op == "add" ? [newCode] : [code, newCode]) {
+      if (!/^\d{4,9}$/.test(c)) throw new Error("A PIN is 4 to 9 digits.");
     }
-    return false;
-  }
-
-  updatePasscode(address, type, oldPasscode, newPasscode, startDate, endDate) {
-    return this._queue(address, () => this._updatePasscode(address, type, oldPasscode, newPasscode, startDate, endDate), "Changing a PIN code");
-  }
-
-  async _updatePasscode(address, type, oldPasscode, newPasscode, startDate, endDate) {
-    const lock = this.pairedLocks.get(address);
-    if (typeof lock != "undefined") {
-      if (!lock.hasPassCode()) {
-        return false;
-      }
-      if (!(await this._connectLock(lock))) {
-        return false;
-      }
-      try {
-        const res = await lock.updatePassCode(type, oldPasscode, newPasscode, startDate, endDate);
-        return res;
-      } catch (error) {
-        console.error(error);
-      }
+    if (!(await this._connectLock(lock))) {
+      throw new Error("Could not connect to the lock. It may be out of range or asleep; try again.");
     }
-    return false;
-  }
-
-  deletePasscode(address, type, passCode) {
-    return this._queue(address, () => this._deletePasscode(address, type, passCode), "Deleting a PIN code");
-  }
-
-  async _deletePasscode(address, type, passCode) {
-    const lock = this.pairedLocks.get(address);
-    if (typeof lock != "undefined") {
-      if (!lock.hasPassCode()) {
-        return false;
+    try {
+      // one attempt with the code as listed; a changed PIN is also known to the
+      // lock by its first value, so that is tried if the lock says "no such PIN"
+      const attempt = async (c) => {
+        lock.lastCommandError = undefined;
+        if (op == "add") {
+          const [start, end] = pinValidity(pin.startDate, pin.endDate);
+          // as the TTLock app does: a custom PIN is always the "period" type
+          return lock.addPassCode(PIN_TYPE_PERIOD, newCode, start, end);
+        }
+        if (op == "update") {
+          return lock.updatePassCode(pin.type || PIN_TYPE_PERIOD, c, newCode, pin.startDate, pin.endDate);
+        }
+        return lock.deletePassCode(pin.type || PIN_TYPE_PERIOD, c);
+      };
+      let res = await attempt(code);
+      const alt = pin.originalPassCode && String(pin.originalPassCode);
+      if (!res && op != "add" && lock.lastCommandError == 21 && alt && alt != code && /^\d{4,9}$/.test(alt)) {
+        res = await attempt(alt);
       }
-      if (!(await this._connectLock(lock))) {
-        return false;
+      if (!res) {
+        const e = lock.lastCommandError;
+        throw new Error(typeof e == "number" ? pinRefusal(e)
+          : "The lock didn't answer. It may be out of range or asleep; try again.");
       }
-      try {
-        const res = await lock.deletePassCode(type, passCode);
-        return res;
-      } catch (error) {
-        console.error(error);
+      const list = await this._getPasscodes(address);
+      if (list === false) {
+        throw new Error("The lock accepted the change, but its PIN list could not be read back to confirm it. Press Refresh to check.");
       }
+      const has = (c) => list.some((x) => String(x.passCode) === c);
+      if (op != "delete" && !has(newCode)) {
+        throw new Error("The lock said yes, but the PIN is not in its list, so it will not work. Try again.");
+      }
+      if (op == "delete" && has(code)) {
+        throw new Error("The lock said yes, but the PIN is still in its list, so it still works. Try again.");
+      }
+      return list;
+    } finally {
+      this.emit("credentialsChanged", address);
+      await this._releaseLock(lock);
     }
-    return false;
   }
 
   getPasscodes(address) {
@@ -547,11 +586,11 @@ class Manager extends EventEmitter {
         return false;
       }
       try {
-        const passcodes = await lock.getPassCodes();
+        const passcodes = (await lock.getPassCodes()).map(normalisePasscode);
         store.setCredentialList(address, "passcodes", passcodes);
         return passcodes;
       } catch (error) {
-        console.error(error);
+        console.error("Reading the PIN list failed:", error && error.message || error);
       }
     }
     return false;
