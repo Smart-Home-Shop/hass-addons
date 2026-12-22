@@ -178,6 +178,8 @@ export function inputToTT(v) {
 /** Validity text for a credential. */
 export function validity(start, end) {
   if (isPermanent(start, end)) return 'Permanent';
+  // a start at or before "now" is stored by the lock as the year 2000
+  if (!start || start <= '200101010000') return `Until ${formatTTDate(end)}`;
   return `${formatTTDate(start)} → ${formatTTDate(end)}`;
 }
 

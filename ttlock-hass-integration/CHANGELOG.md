@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.12.2] - 2026-12-22
+- A timed PIN or card that is already valid shows as "Until <end>" (the lock stores a start that has passed as the
+  year 2000)
+
 ## [0.12.1] - 2026-12-22
 - Fixed the cause of most random failures: the checksum on about one command in nine was wrong. TTLock's locks and
   app use a checksum table that differs from the standard one in a single entry, and the library this add-on is built
