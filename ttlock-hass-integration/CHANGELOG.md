@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.13.1] - 2026-12-27
+- No changes from 0.12.2 (0.13.0 was withdrawn)
+
 ## [0.12.2] - 2026-12-22
 - A timed PIN or card that is already valid shows as "Until <end>" (the lock stores a start that has passed as the
   year 2000)
