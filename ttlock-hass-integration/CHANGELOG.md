@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.14.0] - 2026-12-30
+- Notifications: get a message when a lock is unlocked, when an attempt is refused (wrong PIN, unknown card or
+  fingerprint) and, if you want, when it is locked. Choose where they go under the bell on the home page: any Home
+  Assistant notify entity or action (phone app, Telegram, email, ...), or another action such as a script, which is
+  called with a title and a message. The message names the lock, what happened and when; PIN digits are never sent.
+  A backlog read after the lock was out of reach arrives as one summary, not one message per event
+- Fixed: the activity log could go a day or two without updating until Refresh was pressed. The add-on read new
+  events only when the lock's "new events" flag switched on; after one missed read the flag stayed on and nothing
+  more was read. New events are now read whenever the lock is seen to lock or unlock, a failed read is retried
+  (three times while the lock is awake, then every few minutes), and the read no longer depends on the flag
+- The locked/unlocked state now changes only on events that are new, not on ones already in the log
+
 ## [0.13.1] - 2026-12-27
 - No changes from 0.12.2 (0.13.0 was withdrawn)
 

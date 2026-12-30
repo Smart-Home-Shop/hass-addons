@@ -15,6 +15,13 @@ const ScanType = Object.freeze({
 const SCAN_MAX = 3;
 const UPKEEP_EVERY_MS = 3 * 60 * 1000;
 const CREDENTIALS_MAX_AGE_MS = 24 * 3600 * 1000;
+/** a read of new events that failed is tried again this many times, this far apart */
+const EVENT_READ_TRIES = 3;
+const EVENT_READ_RETRY_MS = 5000;
+/** after that, the background upkeep tries again once this much time has passed */
+const EVENT_READ_PENDING_MS = 5 * 60 * 1000;
+/** safety net: a lock still advertising unread events is asked this often at most */
+const EVENT_POLL_MS = 2 * 3600 * 1000;
 
 /**
  * Sleep for
@@ -120,6 +127,12 @@ class Manager extends EventEmitter {
     this.lockQueueDepth = new Map();
     /** locks with a background refresh (activity log, status) queued or running */
     this.refreshing = new Set();
+    /** locks whose state changed again while their events were being read */
+    this.readAgain = new Set();
+    /** @type {Map<string, number>} locks whose new events could not be read, and since when */
+    this.eventsPending = new Map();
+    /** @type {Map<string, number>} when each lock's new events were last read */
+    this.eventsReadAt = new Map();
     /** what each lock is doing right now, for the UI: {label, step, since, queued} */
     this.activity = new Map();
     /** when each paired lock was last heard advertising (ms) */
@@ -1486,40 +1499,135 @@ class Manager extends EventEmitter {
       console.log("Lock reports it is locked");
       this.emit("lockLock", lock);
     }
-    // new events in the advert: read them (once) to learn about unlocks and locks
-    if (paramsChanged.newEvents == true && lock.hasNewEvents()) {
-      const address = lock.getAddress();
-      if (this.refreshing.has(address)) return;
-      this.refreshing.add(address);
+    // The lock was used: read its new events now, to learn who or what did it.
+    // Any change of the locked state counts, not only the advert's "new
+    // events" flag: that flag is reported on its rising edge only, so after
+    // one missed read it stayed set and nothing was read until someone pressed
+    // Refresh (activity could be days old).
+    if (paramsChanged.newEvents == true || paramsChanged.lockedStatus == true) {
+      this._requestEventRead(lock, paramsChanged.newEvents == true ? "new events advertised"
+        : lock.lockedStatus == LockedStatus.LOCKED ? "now locked" : "now unlocked");
+    }
+  }
+
+  /**
+   * Read the lock's new events in the background. One read runs per lock; a
+   * request arriving meanwhile makes it read once more afterwards. A failed
+   * read (lock busy, connect failed) is retried while the lock is still awake,
+   * then left to the upkeep.
+   */
+  _requestEventRead(lock, why) {
+    const address = lock.getAddress();
+    if (this.refreshing.has(address)) {
+      this.readAgain.add(address);
+      return;
+    }
+    this.refreshing.add(address);
+    this._eventReadLoop(lock, why)
+      .catch((error) => console.error("Reading new events failed:", error && error.message || error))
+      .finally(() => this.refreshing.delete(address));
+  }
+
+  async _eventReadLoop(lock, why) {
+    const address = lock.getAddress();
+    for (let attempt = 1; ; attempt++) {
+      this.readAgain.delete(address);
+      let ok = false;
       try {
-        await this._queue(address, async () => {
-          if (!lock.hasNewEvents()) return; // a queued command already read them
-          if (!(await this._connectLock(lock))) return;
+        ok = await this._queue(address, async () => {
+          if (!(await this._connectLock(lock))) return false;
           try {
             await this._processOperationLog(lock);
+            return true;
           } finally {
             await this._releaseLock(lock);
           }
         }, "Reading new events from the lock");
       } catch (error) {
-        console.error("Reading new events failed", error && error.message || error);
-      } finally {
-        this.refreshing.delete(address);
+        console.error(`Reading new events from ${address} failed:`, error && error.message || error);
       }
+      if (ok) {
+        if (!this.readAgain.has(address)) return;
+        attempt = 0;
+        continue;
+      }
+      if (attempt >= EVENT_READ_TRIES) {
+        this.eventsPending.set(address, Date.now());
+        console.log(`New events from ${address} not read (${why}) after ${attempt} tries; trying again later`);
+        return;
+      }
+      await sleep(EVENT_READ_RETRY_MS);
     }
   }
 
+  /**
+   * Ask the lock for the events it has not handed over yet (sequence 0xffff,
+   * then whatever it names next). Asked whether or not the advert's "new
+   * events" flag is set: the SDK's own read trusts that flag and returns
+   * nothing without it.
+   */
+  async _readNewEvents(lock) {
+    const events = [];
+    let sequence = 0xffff;
+    let failures = 0;
+    let repeats = 0;
+    let stale = 0;
+    const known = store.getHistory(lock.getAddress()).records;
+    for (let page = 0; page < 500; page++) {
+      let response;
+      try {
+        response = await lock.getOperationLogCommand(sequence);
+      } catch (error) {
+        if (++failures < 3) continue;
+        if (!events.length) throw error;
+        break;
+      }
+      failures = 0;
+      let unseen = false;
+      for (const entry of response.data || []) {
+        if (!entry) continue;
+        events.push(entry);
+        const k = known[entry.recordNumber];
+        if (!(k && k.operateDate == entry.operateDate)) unseen = true;
+      }
+      // a lock with nothing new must not make us read its whole history again
+      stale = unseen ? 0 : stale + 1;
+      if (stale >= 10) break;
+      const next = response.sequence;
+      if (!(next > 0)) break; // no more
+      if (next === sequence) {
+        if (++repeats >= 3) break; // the lock keeps naming the same page
+      } else {
+        repeats = 0;
+      }
+      sequence = next;
+    }
+    return events;
+  }
+
   async _processOperationLog(lock) {
-    this._step(lock.getAddress(), "Reading new events");
-    let operations = await lock.getOperationLog();
-    store.markHistorySynced(lock.getAddress());
+    const address = lock.getAddress();
+    this._step(address, "Reading new events");
+    let operations = await this._readNewEvents(lock);
+    store.markHistorySynced(address);
+    this.eventsReadAt.set(address, Date.now());
+    this.eventsPending.delete(address);
+    // events not seen before, oldest first: only these change the state and get notified
+    const known = store.getHistory(address).records;
+    const fresh = operations
+      .filter((op) => typeof op.recordNumber == "number"
+        && !(known[op.recordNumber] && known[op.recordNumber].operateDate == op.operateDate))
+      .sort((a, b) => a.recordNumber - b.recordNumber);
     if (operations.length) {
-      store.addHistory(lock.getAddress(), JSON.parse(JSON.stringify(operations)));
-      this.emit("historyChanged", lock.getAddress());
+      const described = fresh.map((op) => describeOperation(this._describeOperation(JSON.parse(JSON.stringify(op)))));
+      store.addHistory(address, JSON.parse(JSON.stringify(operations)));
+      this.emit("historyChanged", address);
+      console.log(`Events from ${address}: ${operations.length} read, ${fresh.length} new`);
+      if (described.length) this.emit("lockEvents", lock, described);
     }
     store.saveHistory();
     let lastStatus = LockedStatus.UNKNOWN;
-    for (let op of operations) {
+    for (let op of fresh) {
       if (LogOperateCategory.UNLOCK.includes(op.recordType)) {
         lastStatus = LockedStatus.UNLOCKED;
         console.log(">>>>>> Lock was unlocked <<<<<<");
@@ -1554,6 +1662,20 @@ class Manager extends EventEmitter {
     try {
       for (const [address, lock] of this.pairedLocks) {
         if ((this.lockQueueDepth.get(address) || 0) > 0) continue;
+        // events that could not be read when the lock was used, or that it still
+        // advertises as unread long after the last read
+        if (!this.refreshing.has(address)) {
+          const pending = this.eventsPending.get(address);
+          const lastRead = this.eventsReadAt.get(address) || 0;
+          if (pending && Date.now() - pending > EVENT_READ_PENDING_MS) {
+            this._requestEventRead(lock, "retry of a failed read");
+            continue;
+          }
+          if (!pending && lock.hasNewEvents() && Date.now() - lastRead > EVENT_POLL_MS) {
+            this._requestEventRead(lock, "unread events still advertised");
+            continue;
+          }
+        }
         if (Date.now() - (this.lastAdvert.get(address) || 0) > 60 * 1000) continue; // not nearby
         const h = store.getHistory(address);
         if (!h.complete) {

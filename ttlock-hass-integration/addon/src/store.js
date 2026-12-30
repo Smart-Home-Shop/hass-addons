@@ -60,6 +60,23 @@ class Store {
     this.saveData();
   }
 
+  /**
+   * Where lock events are sent: {target: a Home Assistant notify entity or
+   * action ("" = off), events: {unlock, lock, failed}}.
+   */
+  getNotify() {
+    const n = this.aliasData.notify || {};
+    return {
+      target: typeof n.target == "string" ? n.target : "",
+      events: { unlock: true, lock: false, failed: true, ...(n.events || {}) },
+    };
+  }
+
+  setNotify(settings) {
+    this.aliasData.notify = settings;
+    this.saveData();
+  }
+
   setLockData(newData) {
     this.lockData = newData;
     this.saveData();

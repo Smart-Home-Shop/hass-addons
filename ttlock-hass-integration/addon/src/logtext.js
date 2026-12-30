@@ -54,7 +54,7 @@ function isoTime(op) {
   return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] || '00'}` : null;
 }
 
-/** @returns {{text, method, category, user, time, record}} */
+/** @returns {{text, method, category, user, time, record, type}} */
 module.exports = function describe(op) {
   const t = TYPES[op.recordType];
   const who = t && t[1];
@@ -67,5 +67,6 @@ module.exports = function describe(op) {
     user,
     time: isoTime(op),
     record: op.recordNumber,
+    type: op.recordType,
   };
 };

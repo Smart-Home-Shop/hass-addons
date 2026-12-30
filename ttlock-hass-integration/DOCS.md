@@ -9,6 +9,17 @@
 5. Touch the lock's keypad to wake it, press **Scan for locks**, then **Pair**.
 6. The lock appears in Home Assistant as a `lock` with battery and signal sensors.
 
+## Notifications
+Press the bell at the top right of the home page to have lock events sent to you. **Send to** takes any Home
+Assistant notify entity or action (`notify.mobile_app_my_phone`, a Telegram or email notifier, ...); the ones
+Home Assistant has are offered as you type. Any other action works too, for example `script.door_alert`: it is
+called with `title` (the lock's name) and `message` ("Unlocked with fingerprint (Paul) at 16:17"). Choose which
+events to hear about (unlocks, refused attempts, locks), **Send a test**, then **Save**.
+
+The add-on reads the lock's events as soon as it sees the lock lock or unlock, so a message usually arrives
+within a few seconds. Events read late (the lock or gateway was out of reach) arrive as one summary. PIN digits
+are never sent.
+
 ## Gateway firmware updates
 The add-on carries the firmware for the ESP32 gateway. When the gateway runs a different version, the
 Gateway page offers it with an **Update** button. The gateway checks the add-on's key, installs the new

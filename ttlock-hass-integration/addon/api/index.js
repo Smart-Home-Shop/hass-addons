@@ -7,6 +7,7 @@ const store = require('../src/store');
 const Message = require("./Message");
 const WsApi = require("./WsApi");
 const gateway = require("../src/gateway");
+const notify = require("../src/notify");
 
 module.exports = async (server, localIP = []) => {
   // the web UI's /api and the Home Assistant integration's /ha share the server
@@ -52,6 +53,11 @@ module.exports = async (server, localIP = []) => {
   manager.on("credentialsChanged", (address) => WsApi.sendChanged(wss, "credentialsChanged", address));
   manager.on("keypadsChanged", (address) => WsApi.sendChanged(wss, "keypadsChanged", address));
 
+  // events newly read from a lock go to the notification target, when one is set
+  manager.on("lockEvents", (lock, events) => {
+    notify.lockEvents(String(lock.getName() || "").replace(/[\0\s]+$/, ""), events);
+  });
+
   wss.on('connection', (ws) => {
 
     const api = new WsApi(ws);
@@ -94,6 +100,28 @@ module.exports = async (server, localIP = []) => {
               api.sendGatewayResult("gatewayTest", await gateway.test(msg.data || {}));
             } catch (error) {
               api.sendGatewayResult("gatewayTest", { ok: false, error: String(error && error.message || error) });
+            }
+            break;
+
+          case "notifyGet": // where lock events are sent, and what Home Assistant offers
+            api.sendResult("notifyGet", { settings: notify.getSettings(), targets: await notify.listTargets() });
+            break;
+
+          case "notifySave":
+            try {
+              api.sendResult("notifySave", { settings: notify.saveSettings(msg.data || {}) });
+            } catch (error) {
+              api.sendError(error.message, msg);
+            }
+            break;
+
+          case "notifyTest": // send a test message to the target given (saved or not)
+            try {
+              await notify.send(String((msg.data && msg.data.target) || "").trim().toLowerCase(), "TTLock",
+                "Test message: lock events will be sent here.");
+              api.sendResult("notifyTest", { ok: true });
+            } catch (error) {
+              api.sendError(error.message, msg);
             }
             break;
 
